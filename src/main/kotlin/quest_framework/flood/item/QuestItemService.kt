@@ -1,0 +1,306 @@
+package quest_framework.flood.item
+
+import net.minecraft.ChatFormatting
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.ListTag
+import net.minecraft.nbt.StringTag
+import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceLocation
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.Container
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
+import quest_framework.flood.quest.QuestEngine
+import quest_framework.flood.quest.QuestRegistry
+import quest_framework.flood.registry.ModItems
+
+object QuestItemService {
+	const val QUEST_ID_TAG = "QuestFrameworkQuestId"
+	const val ITEM_ID_TAG = "QuestFrameworkItemId"
+	const val BEHAVIOR_TAG = "QuestFrameworkBehavior"
+	private const val CLEANUP_TAG = "QuestFrameworkCleanup"
+	private const val TARGET_PLACE_TAG = "QuestFrameworkTargetPlace"
+	private const val TARGET_ANCHOR_TAG = "QuestFrameworkTargetAnchor"
+
+	fun createStack(questId: String, definition: QuestItemDefinition, count: Int = 1): ItemStack {
+		val item = baseItem(definition)
+		val stack = ItemStack(item, count.coerceIn(1, 64))
+		stack.setHoverName(Component.literal(definition.displayName).withStyle(ChatFormatting.GOLD))
+
+		val tag = stack.orCreateTag
+		tag.putString(QUEST_ID_TAG, questId)
+		tag.putString(ITEM_ID_TAG, definition.id)
+		tag.putString(BEHAVIOR_TAG, definition.behavior)
+		tag.putString(CLEANUP_TAG, definition.cleanup)
+		tag.putString(TARGET_PLACE_TAG, definition.targetPlace)
+		tag.putString(TARGET_ANCHOR_TAG, definition.targetAnchor)
+		writeLore(tag, definition)
+		return stack
+	}
+
+	fun isQuestItem(stack: ItemStack): Boolean =
+		stack.tag?.contains(QUEST_ID_TAG) == true && stack.tag?.contains(ITEM_ID_TAG) == true
+
+	fun questId(stack: ItemStack): String =
+		stack.tag?.getString(QUEST_ID_TAG).orEmpty()
+
+	fun itemId(stack: ItemStack): String =
+		stack.tag?.getString(ITEM_ID_TAG).orEmpty()
+
+	fun behavior(stack: ItemStack): String =
+		stack.tag?.getString(BEHAVIOR_TAG).orEmpty()
+
+	fun questItemTooltip(stack: ItemStack): List<Component> {
+		val questId = questId(stack)
+		val itemId = itemId(stack)
+		return listOf(Component.literal("Quest item: $questId/$itemId").withStyle(ChatFormatting.DARK_GRAY))
+	}
+
+	fun describeStack(stack: ItemStack): String {
+		if (stack.isEmpty) {
+			return "Held item is empty."
+		}
+
+		val itemKey = BuiltInRegistries.ITEM.getKey(stack.item)
+		if (!isQuestItem(stack)) {
+			return "Held item: $itemKey x${stack.count}; no Quest Framework tags."
+		}
+
+		return "Held item: $itemKey x${stack.count}; quest=${questId(stack)}, item=${itemId(stack)}, behavior=${behavior(stack).ifBlank { "none" }}, cleanup=${cleanupMode(stack).ifBlank { "remove_on_complete" }}."
+	}
+
+	fun playerHasQuestItem(player: ServerPlayer, questId: String, itemId: String): Boolean =
+		countQuestItem(player, questId, itemId) > 0
+
+	fun countQuestItem(player: ServerPlayer, questId: String, itemId: String): Int =
+		playerInventoryStacks(player).sumOf { stack ->
+			if (isQuestItem(stack) && questId(stack) == questId && itemId(stack) == itemId) {
+				stack.count
+			} else {
+				0
+			}
+		}
+
+	fun countQuestItem(container: Container, questId: String, itemId: String): Int {
+		var count = 0
+		for (slot in 0 until container.containerSize) {
+			val stack = container.getItem(slot)
+			if (isQuestItem(stack) && questId(stack) == questId && itemId(stack) == itemId) {
+				count += stack.count
+			}
+		}
+		return count
+	}
+
+	fun removeQuestItem(player: ServerPlayer, questId: String, itemId: String, requestedCount: Int): Int {
+		var remaining = requestedCount.coerceAtLeast(0)
+		var removed = 0
+		if (remaining == 0) {
+			return 0
+		}
+
+		playerInventoryStacks(player).forEach { stack ->
+			if (remaining <= 0) {
+				return@forEach
+			}
+			if (isQuestItem(stack) && questId(stack) == questId && itemId(stack) == itemId) {
+				val toRemove = minOf(stack.count, remaining)
+				stack.shrink(toRemove)
+				remaining -= toRemove
+				removed += toRemove
+			}
+		}
+		return removed
+	}
+
+	fun removeQuestItem(container: Container, questId: String, itemId: String, requestedCount: Int): Int {
+		var remaining = requestedCount.coerceAtLeast(0)
+		var removed = 0
+		if (remaining == 0) {
+			return 0
+		}
+
+		for (slot in 0 until container.containerSize) {
+			if (remaining <= 0) {
+				break
+			}
+			val stack = container.getItem(slot)
+			if (isQuestItem(stack) && questId(stack) == questId && itemId(stack) == itemId) {
+				val toRemove = minOf(stack.count, remaining)
+				stack.shrink(toRemove)
+				remaining -= toRemove
+				removed += toRemove
+				if (stack.isEmpty) {
+					container.setItem(slot, ItemStack.EMPTY)
+				}
+			}
+		}
+		if (removed > 0) {
+			container.setChanged()
+		}
+		return removed
+	}
+
+	fun insertQuestItem(container: Container, questId: String, definition: QuestItemDefinition, requestedCount: Int): Int {
+		var remaining = requestedCount.coerceAtLeast(0)
+		var inserted = 0
+		while (remaining > 0) {
+			val stack = createStack(questId, definition, minOf(remaining, 64))
+			val before = stack.count
+			insertStack(container, stack)
+			inserted += before - stack.count
+			remaining -= before - stack.count
+			if (stack.count == before) {
+				break
+			}
+		}
+		container.setChanged()
+		return inserted
+	}
+
+	fun cleanupQuestItems(container: Container, questId: String): Int {
+		var changed = 0
+		for (slot in 0 until container.containerSize) {
+			val stack = container.getItem(slot)
+			if (isQuestItem(stack) && questId(stack) == questId) {
+				when (cleanupMode(stack)) {
+					"strip_tags_on_complete", "strip_quest_tags", "keep_as_reward" -> {
+						stripQuestTags(stack)
+						changed += stack.count
+					}
+					"keep", "keep_with_tags" -> Unit
+					else -> {
+						changed += stack.count
+						container.setItem(slot, ItemStack.EMPTY)
+					}
+				}
+			}
+		}
+		if (changed > 0) {
+			container.setChanged()
+		}
+		return changed
+	}
+
+	fun removeAllQuestItems(container: Container, questId: String): Int {
+		var removed = 0
+		for (slot in 0 until container.containerSize) {
+			val stack = container.getItem(slot)
+			if (isQuestItem(stack) && questId(stack) == questId) {
+				removed += stack.count
+				container.setItem(slot, ItemStack.EMPTY)
+			}
+		}
+		if (removed > 0) {
+			container.setChanged()
+		}
+		return removed
+	}
+
+	fun cleanupQuestItems(player: ServerPlayer, questId: String) {
+		playerInventoryStacks(player).forEach { stack ->
+			if (isQuestItem(stack) && questId(stack) == questId) {
+				when (cleanupMode(stack)) {
+					"strip_tags_on_complete", "strip_quest_tags", "keep_as_reward" -> stripQuestTags(stack)
+					"keep", "keep_with_tags" -> Unit
+					else -> stack.shrink(stack.count)
+				}
+			}
+		}
+	}
+
+	fun handleUse(player: ServerPlayer, stack: ItemStack) {
+		val questId = questId(stack)
+		val itemId = itemId(stack)
+		val quest = QuestRegistry.find(questId)
+		val item = quest?.item(itemId)
+		if (quest == null || item == null) {
+			player.sendSystemMessage(Component.literal("This quest item is no longer linked to a loaded quest.").withStyle(ChatFormatting.RED))
+			return
+		}
+
+		when (behavior(stack)) {
+			"advance_stage_on_use", "complete_objective_on_use", "unlock_anchor" -> {
+				QuestEngine.onItemUsed(player, questId, itemId)
+			}
+			else -> {
+				player.sendSystemMessage(Component.literal("Nothing happens.").withStyle(ChatFormatting.GRAY))
+			}
+		}
+	}
+
+	private fun dummyItem(id: String): Item = when (id) {
+		"dummy_key" -> ModItems.DUMMY_KEY
+		"dummy_tool" -> ModItems.DUMMY_TOOL
+		"dummy_weapon" -> ModItems.DUMMY_WEAPON
+		"dummy_block_item" -> ModItems.DUMMY_BLOCK_ITEM
+		else -> ModItems.DUMMY_ITEM
+	}
+
+	private fun baseItem(definition: QuestItemDefinition): Item {
+		val id = definition.baseItem.ifBlank { return dummyItem(definition.baseDummyItem) }
+		val location = ResourceLocation.tryParse(id) ?: return dummyItem(definition.baseDummyItem)
+		val item = BuiltInRegistries.ITEM.getOptional(location).orElse(Items.AIR)
+		return item.takeUnless { it == Items.AIR } ?: dummyItem(definition.baseDummyItem)
+	}
+
+	private fun insertStack(container: Container, stack: ItemStack) {
+		for (slot in 0 until container.containerSize) {
+			if (stack.isEmpty) {
+				return
+			}
+			val existing = container.getItem(slot)
+			if (existing.isEmpty) {
+				container.setItem(slot, stack.copy())
+				stack.count = 0
+				return
+			}
+			if (ItemStack.isSameItemSameTags(existing, stack) && existing.count < existing.maxStackSize) {
+				val moved = minOf(stack.count, existing.maxStackSize - existing.count)
+				existing.grow(moved)
+				stack.shrink(moved)
+				container.setItem(slot, existing)
+			}
+		}
+	}
+
+	private fun cleanupMode(stack: ItemStack): String =
+		stack.tag?.getString(CLEANUP_TAG).orEmpty()
+
+	private fun playerInventoryStacks(player: ServerPlayer): Sequence<ItemStack> =
+		sequenceOf(
+			player.inventory.items.asSequence(),
+			player.inventory.armor.asSequence(),
+			player.inventory.offhand.asSequence(),
+		).flatten()
+
+	private fun stripQuestTags(stack: ItemStack) {
+		val tag = stack.tag ?: return
+		tag.remove(QUEST_ID_TAG)
+		tag.remove(ITEM_ID_TAG)
+		tag.remove(BEHAVIOR_TAG)
+		tag.remove(CLEANUP_TAG)
+		tag.remove(TARGET_PLACE_TAG)
+		tag.remove(TARGET_ANCHOR_TAG)
+		tag.remove("display")
+		if (tag.isEmpty) {
+			stack.tag = null
+		}
+	}
+
+	private fun writeLore(tag: CompoundTag, definition: QuestItemDefinition) {
+		if (definition.lore.isEmpty()) {
+			return
+		}
+
+		val display = tag.getCompound("display")
+		val lore = ListTag()
+		definition.lore.forEach { line ->
+			lore.add(StringTag.valueOf(Component.Serializer.toJson(Component.literal(line).withStyle(ChatFormatting.GRAY))))
+		}
+		display.put("Lore", lore)
+		tag.put("display", display)
+	}
+}
