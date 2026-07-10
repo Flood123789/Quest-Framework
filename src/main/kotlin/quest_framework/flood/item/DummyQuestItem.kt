@@ -10,7 +10,21 @@ import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.Level
 
-class DummyQuestItem(properties: Properties) : Item(properties) {
+class DummyQuestItem(properties: Properties, private val mineable: Boolean = false) : Item(properties) {
+	// Mining speed is per-stack via NBT so one dummy tool item can be a slow
+	// shovel in one quest and a fast pickaxe in another.
+	override fun getDestroySpeed(stack: ItemStack, state: net.minecraft.world.level.block.state.BlockState): Float {
+		val custom = stack.tag?.takeIf { it.contains(QuestItemService.MINING_SPEED_TAG) }
+			?.getFloat(QuestItemService.MINING_SPEED_TAG)
+			?: 0f
+		if (custom > 0f) {
+			return custom
+		}
+		return if (mineable) 4f else super.getDestroySpeed(stack, state)
+	}
+
+	override fun isCorrectToolForDrops(state: net.minecraft.world.level.block.state.BlockState): Boolean =
+		mineable || super.isCorrectToolForDrops(state)
 	override fun useOn(context: UseOnContext): net.minecraft.world.InteractionResult {
 		val player = context.player as? ServerPlayer ?: return net.minecraft.world.InteractionResult.PASS
 		val stack = context.itemInHand

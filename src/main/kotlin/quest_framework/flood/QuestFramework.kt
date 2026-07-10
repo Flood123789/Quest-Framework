@@ -8,6 +8,7 @@ import quest_framework.flood.admin.AdminWandEvents
 import quest_framework.flood.command.QuestFrameworkCommands
 import quest_framework.flood.config.ModConfig
 import quest_framework.flood.dialogue.QuestNpcConversationManager
+import quest_framework.flood.editor.QuestEditorNetworking
 import quest_framework.flood.npc.QuestNpcFollowService
 import quest_framework.flood.npc.QuestNpcInteractions
 import quest_framework.flood.npc.QuestNpcMovementService
@@ -16,7 +17,9 @@ import quest_framework.flood.place.PlaceRegistry
 import quest_framework.flood.quest.QuestEngine
 import quest_framework.flood.quest.QuestNpcInteractionService
 import quest_framework.flood.quest.QuestRegistry
+import quest_framework.flood.registry.ModBlocks
 import quest_framework.flood.registry.ModItems
+import quest_framework.flood.texture.QuestTextureService
 
 object QuestFramework : ModInitializer {
 	const val MOD_ID: String = "quest-framework"
@@ -24,6 +27,7 @@ object QuestFramework : ModInitializer {
 	val LOGGER = LoggerFactory.getLogger(MOD_ID)
 
 	override fun onInitialize() {
+		ModBlocks.register()
 		ModItems.register()
 		ModConfig.initialize(LOGGER)
 		PlaceRegistry.initialize()
@@ -37,6 +41,9 @@ object QuestFramework : ModInitializer {
 		AdminWandEvents.register()
 		QuestNpcInteractions.register()
 		QuestFrameworkCommands.register()
+		QuestEditorNetworking.registerServer()
+		QuestTextureService.initialize()
+		QuestTextureService.register()
 
 		val environment = FabricLoader.getInstance().environmentType
 		LOGGER.info("Quest Framework initialized on ${environment.name.lowercase()} environment.")

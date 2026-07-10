@@ -2,11 +2,13 @@ package quest_framework.flood.quest
 
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityCombatEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
+import net.fabricmc.fabric.api.event.player.UseBlockCallback
 import net.minecraft.ChatFormatting
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.Mob
 import quest_framework.flood.item.QuestItemContainerRegistry
 import quest_framework.flood.item.QuestItemService
@@ -30,6 +32,17 @@ object QuestEngine {
 			if (player != null && mob != null) {
 				onMobKilled(player, mob)
 			}
+		}
+		UseBlockCallback.EVENT.register { player, world, hand, _ ->
+			if (world.isClientSide || player !is ServerPlayer) {
+				return@register InteractionResult.PASS
+			}
+			val stack = player.getItemInHand(hand)
+			if (!QuestItemService.isQuestItem(stack)) {
+				return@register InteractionResult.PASS
+			}
+			QuestItemService.handleUse(player, stack)
+			InteractionResult.CONSUME
 		}
 	}
 
@@ -70,22 +83,22 @@ object QuestEngine {
 			.forEach { completeObjective(player, quest, progress, it.id) }
 	}
 
-	fun onItemUsed(player: ServerPlayer, questId: String, itemId: String) {
-		val quest = QuestRegistry.find(questId) ?: return
-		val progress = activeProgress(player, quest.id) ?: return
-		val stage = quest.stage(progress.currentStage) ?: return
+	fun onItemUsed(player: ServerPlayer, questId: String, itemId: String): Boolean {
+		val quest = QuestRegistry.find(questId) ?: return false
+		val progress = activeProgress(player, quest.id) ?: return false
+		val stage = quest.stage(progress.currentStage) ?: return false
 		val objectives = stage.objectives
 			.filter { it.type == "use_item" }
 			.filter { it.item.isBlank() || it.item == itemId }
 
 		if (objectives.isEmpty()) {
-			return
+			return false
 		}
 
 		var completedAny = false
 		objectives.forEach { objective ->
 			val placeOk = objective.place.isBlank() || objective.anchor.isBlank() ||
-				PlaceRegistry.nearAnchor(player, objective.place, objective.anchor)
+				PlaceRegistry.nearAnchor(player, objective.place, objective.anchor, objective.radius.takeIf { it > 0.0 } ?: 6.0)
 			if (placeOk) {
 				completeObjective(player, quest, progress, objective.id)
 				completedAny = true
@@ -95,6 +108,7 @@ object QuestEngine {
 		if (!completedAny) {
 			player.sendSystemMessage(Component.literal("You are not close enough to the required quest location.").withStyle(ChatFormatting.GRAY))
 		}
+		return true
 	}
 
 	fun onMobKilled(player: ServerPlayer, killed: Mob) {
@@ -271,7 +285,7 @@ object QuestEngine {
 					"enter_place" -> if (PlaceRegistry.contains(player, objective.place)) {
 						completeObjective(player, quest, progress, objective.id)
 					}
-					"visit_anchor" -> if (PlaceRegistry.nearAnchor(player, objective.place, objective.anchor)) {
+					"visit_anchor" -> if (PlaceRegistry.nearAnchor(player, objective.place, objective.anchor, objective.radius.takeIf { it > 0.0 } ?: 6.0)) {
 						completeObjective(player, quest, progress, objective.id)
 					}
 					"obtain_item" -> if (QuestItemService.countQuestItem(player, quest.id, objective.item) >= objective.count) {

@@ -4,22 +4,28 @@ import net.minecraft.ChatFormatting
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
+import net.minecraft.nbt.NbtUtils
 import net.minecraft.nbt.StringTag
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.Container
+import net.minecraft.world.item.ArmorItem
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import quest_framework.flood.quest.QuestEngine
 import quest_framework.flood.quest.QuestRegistry
 import quest_framework.flood.registry.ModItems
+import java.util.UUID
 
 object QuestItemService {
 	const val QUEST_ID_TAG = "QuestFrameworkQuestId"
 	const val ITEM_ID_TAG = "QuestFrameworkItemId"
 	const val BEHAVIOR_TAG = "QuestFrameworkBehavior"
+	const val TEXTURE_TAG = "QuestFrameworkTexture"
+	const val MINING_SPEED_TAG = "QuestFrameworkMiningSpeed"
+	const val BLOCK_SHAPE_TAG = "QuestFrameworkBlockShape"
 	private const val CLEANUP_TAG = "QuestFrameworkCleanup"
 	private const val TARGET_PLACE_TAG = "QuestFrameworkTargetPlace"
 	private const val TARGET_ANCHOR_TAG = "QuestFrameworkTargetAnchor"
@@ -36,6 +42,18 @@ object QuestItemService {
 		tag.putString(CLEANUP_TAG, definition.cleanup)
 		tag.putString(TARGET_PLACE_TAG, definition.targetPlace)
 		tag.putString(TARGET_ANCHOR_TAG, definition.targetAnchor)
+		if (definition.textureVersion > 0) {
+			tag.putString(TEXTURE_TAG, "$questId/${definition.id}")
+		}
+		if (definition.blockShape.isNotBlank() && definition.baseDummyItem == "dummy_block_item") {
+			tag.putString(BLOCK_SHAPE_TAG, definition.blockShape)
+		}
+		writeCombatAttributes(tag, item, definition)
+		writeDurability(tag, item, definition)
+		if (definition.miningSpeed > 0.0) {
+			tag.putFloat(MINING_SPEED_TAG, definition.miningSpeed.toFloat())
+		}
+		writeEnchantments(tag, definition)
 		writeLore(tag, definition)
 		return stack
 	}
@@ -221,9 +239,13 @@ object QuestItemService {
 			return
 		}
 
+		if (QuestEngine.onItemUsed(player, questId, itemId)) {
+			return
+		}
+
 		when (behavior(stack)) {
-			"advance_stage_on_use", "complete_objective_on_use", "unlock_anchor" -> {
-				QuestEngine.onItemUsed(player, questId, itemId)
+			"advance_stage_on_use", "complete_objective_on_use", "unlock_anchor", "place_at_anchor", "use_at_anchor" -> {
+				player.sendSystemMessage(Component.literal("That quest item is not needed for your current objective.").withStyle(ChatFormatting.GRAY))
 			}
 			else -> {
 				player.sendSystemMessage(Component.literal("Nothing happens.").withStyle(ChatFormatting.GRAY))
@@ -236,6 +258,17 @@ object QuestItemService {
 		"dummy_tool" -> ModItems.DUMMY_TOOL
 		"dummy_weapon" -> ModItems.DUMMY_WEAPON
 		"dummy_block_item" -> ModItems.DUMMY_BLOCK_ITEM
+		"dummy_torch" -> ModItems.DUMMY_TORCH_ITEM
+		"dummy_stairs" -> ModItems.DUMMY_STAIRS_ITEM
+		"dummy_wall" -> ModItems.DUMMY_WALL_ITEM
+		"dummy_fence" -> ModItems.DUMMY_FENCE_ITEM
+		"dummy_door" -> ModItems.DUMMY_DOOR_ITEM
+		"dummy_slab" -> ModItems.DUMMY_SLAB_ITEM
+		"dummy_carpet" -> ModItems.DUMMY_CARPET_ITEM
+		"dummy_helmet" -> ModItems.DUMMY_HELMET
+		"dummy_chestplate" -> ModItems.DUMMY_CHESTPLATE
+		"dummy_leggings" -> ModItems.DUMMY_LEGGINGS
+		"dummy_boots" -> ModItems.DUMMY_BOOTS
 		else -> ModItems.DUMMY_ITEM
 	}
 
@@ -287,6 +320,79 @@ object QuestItemService {
 		tag.remove("display")
 		if (tag.isEmpty) {
 			stack.tag = null
+		}
+	}
+
+	// Attack values are the totals shown in the tooltip; vanilla adds the player's
+	// base 1.0 attack damage and 4.0 attack speed, so the modifiers subtract them.
+	// Armor values go on the piece's own equipment slot so they apply when worn.
+	private fun writeCombatAttributes(tag: CompoundTag, item: Item, definition: QuestItemDefinition) {
+		val modifiers = ListTag()
+		if (item is ArmorItem) {
+			val slot = item.equipmentSlot.name.lowercase()
+			if (definition.armor > 0.0) {
+				modifiers.add(attributeModifier("generic.armor", "qf_armor", definition.armor, slot))
+			}
+			if (definition.armorToughness > 0.0) {
+				modifiers.add(attributeModifier("generic.armor_toughness", "qf_toughness", definition.armorToughness, slot))
+			}
+		} else {
+			if (definition.attackDamage > 0.0) {
+				modifiers.add(attributeModifier("generic.attack_damage", "qf_attack_damage", definition.attackDamage - 1.0, "mainhand"))
+			}
+			if (definition.attackSpeed > 0.0) {
+				modifiers.add(attributeModifier("generic.attack_speed", "qf_attack_speed", definition.attackSpeed - 4.0, "mainhand"))
+			}
+		}
+		if (!modifiers.isEmpty()) {
+			tag.put("AttributeModifiers", modifiers)
+		}
+	}
+
+	private fun attributeModifier(attribute: String, name: String, amount: Double, slot: String): CompoundTag =
+		CompoundTag().apply {
+			putString("AttributeName", attribute)
+			putString("Name", name)
+			putDouble("Amount", amount)
+			putInt("Operation", 0)
+			putString("Slot", slot)
+			put("UUID", NbtUtils.createUUID(UUID.nameUUIDFromBytes("$name-$slot".toByteArray())))
+		}
+
+	// "durability" is remaining uses out of the item's max; 0 means never breaks.
+	// A finite lifespan is expressed as pre-applied Damage since max durability
+	// cannot vary per stack in 1.20.1.
+	private fun writeDurability(tag: CompoundTag, item: Item, definition: QuestItemDefinition) {
+		if (item.maxDamage <= 0) {
+			return
+		}
+		if (definition.durability > 0) {
+			tag.putInt("Damage", (item.maxDamage - definition.durability).coerceIn(0, item.maxDamage - 1))
+		} else {
+			tag.putBoolean("Unbreakable", true)
+			tag.putInt("HideFlags", tag.getInt("HideFlags") or 4)
+		}
+	}
+
+	// Real enchantments work straight from NBT. With none configured, glint
+	// falls back to an enchantment id that resolves to nothing, which gives the
+	// foil shimmer without adding a tooltip line.
+	private fun writeEnchantments(tag: CompoundTag, definition: QuestItemDefinition) {
+		val enchantments = ListTag()
+		definition.enchantments.forEach { (id, level) ->
+			enchantments.add(CompoundTag().apply {
+				putString("id", id)
+				putShort("lvl", level.coerceIn(1, 255).toShort())
+			})
+		}
+		if (enchantments.isEmpty() && definition.glint) {
+			enchantments.add(CompoundTag().apply {
+				putString("id", "quest_framework:glint")
+				putShort("lvl", 1)
+			})
+		}
+		if (!enchantments.isEmpty()) {
+			tag.put("Enchantments", enchantments)
 		}
 	}
 

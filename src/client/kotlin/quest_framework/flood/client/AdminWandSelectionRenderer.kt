@@ -133,10 +133,11 @@ object AdminWandSelectionRenderer {
 			.flatMap { npc -> npc.movement.map { step -> npc to step } }
 			.filter { (_, step) -> step.dimension == dimension }
 			.forEach { (npc, step) ->
+				val markerY = step.y + 0.15
 				renderBox(
 					context,
 					consumer,
-					AABB(step.x - 0.25, step.y, step.z - 0.25, step.x + 0.25, step.y + 0.5, step.z + 0.25)
+					AABB(step.x - 0.28, markerY, step.z - 0.28, step.x + 0.28, markerY + 0.75, step.z + 0.28)
 						.move(-cameraX, -cameraY, -cameraZ),
 					0.95f,
 					0.25f,
@@ -145,7 +146,7 @@ object AdminWandSelectionRenderer {
 				labels.add(OverlayLabel(
 					"Node: ${npc.npcId}.${step.stage} #${step.order} ${step.name}",
 					step.x,
-					step.y + 0.9,
+					step.y + 1.35,
 					step.z,
 					0x88F25CFF.toInt(),
 				))

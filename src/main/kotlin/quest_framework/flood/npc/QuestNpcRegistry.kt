@@ -300,6 +300,13 @@ object QuestNpcRegistry {
 		return definition
 	}
 
+	fun saveFromEditor(definition: QuestNpcDefinition): QuestNpcDefinition {
+		val normalized = definition.normalize()
+		save(normalized)
+		npcs[key(normalized.questId, normalized.npcId)] = normalized
+		return normalized
+	}
+
 	fun movementStepsForStage(questId: String, stage: String): List<Pair<QuestNpcDefinition, QuestNpcMovementStep>> {
 		val normalizedQuest = QuestNpcDefinition.sanitizeId(questId, "default_quest")
 		val normalizedStage = QuestNpcDefinition.sanitizeId(stage, "")

@@ -35,17 +35,33 @@ object ModConfig {
 		return current
 	}
 
+	fun update(mutator: (QuestFrameworkConfig) -> Unit): QuestFrameworkConfig {
+		val next = loadOrCreate()
+		mutator(next)
+		current = next.normalize()
+		write(current)
+		createContentDirectories(current)
+		return current
+	}
+
 	fun summary(): String {
 		val config = current
 		val provider = Provider.fromId(config.ai.provider)
 		val model = config.ai.selectedModel()
+		val questProvider = config.ai.questGeneration.selectedProvider(config.ai.provider)
+		val questModel = config.ai.questGeneration.selectedModel(model)
 		val keyState = when (provider) {
 			Provider.OPEN_ROUTER -> if (config.ai.openRouter.hasApiKey()) "configured" else "missing"
 			Provider.LOCAL -> if (config.ai.local.resolvedApiKey().isNotBlank()) "configured" else "not required or missing"
 			Provider.DISABLED -> "not used"
 		}
+		val questKeyState = when (Provider.fromId(questProvider)) {
+			Provider.OPEN_ROUTER -> if (config.ai.openRouter.hasApiKey()) "configured" else "missing"
+			Provider.LOCAL -> if (config.ai.local.resolvedApiKey().isNotBlank()) "configured" else "not required or missing"
+			Provider.DISABLED -> "not used"
+		}
 
-		return "provider=${provider.id}, model=$model, apiKey=$keyState, aiDialogue=${config.runtime.enableAiDialogue}"
+		return "provider=${provider.id}, model=$model, apiKey=$keyState, questGen=$questProvider/$questModel, questKey=$questKeyState, aiDialogue=${config.runtime.enableAiDialogue}"
 	}
 
 	fun questDirectory(questId: String): Path {
@@ -107,5 +123,6 @@ object ModConfig {
 		Files.createDirectories(configDirectory.resolve(config.storage.archetypesDirectory))
 		Files.createDirectories(configDirectory.resolve(config.storage.generatedDirectory))
 		Files.createDirectories(configDirectory.resolve(config.storage.draftsDirectory))
+		Files.createDirectories(configDirectory.resolve(config.storage.texturesDirectory))
 	}
 }

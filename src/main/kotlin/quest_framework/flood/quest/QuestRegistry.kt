@@ -42,6 +42,29 @@ object QuestRegistry {
 	fun find(id: String): QuestDefinition? =
 		quests[QuestDefinition.sanitizeId(id, "quest")]
 
+	fun delete(questId: String): Boolean {
+		val id = QuestDefinition.sanitizeId(questId, "")
+		if (id.isBlank()) {
+			return false
+		}
+		val existed = quests.remove(id) != null
+		val path = ModConfig.questDefinitionPath(id)
+		val deletedFile = runCatching { Files.deleteIfExists(path) }.getOrDefault(false)
+		if (ModConfig.current.storage.usePerQuestFolders) {
+			runCatching {
+				val directory = path.parent
+				if (Files.isDirectory(directory)) {
+					Files.list(directory).use { entries ->
+						if (!entries.findAny().isPresent) {
+							Files.delete(directory)
+						}
+					}
+				}
+			}
+		}
+		return existed || deletedFile
+	}
+
 	fun save(quest: QuestDefinition): QuestDefinition {
 		val normalized = quest.normalize()
 		val path = ModConfig.questDefinitionPath(normalized.id)

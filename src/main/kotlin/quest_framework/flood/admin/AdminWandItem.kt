@@ -12,6 +12,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.Level
+import quest_framework.flood.editor.QuestEditorNetworking
 
 class AdminWandItem(properties: Properties) : Item(properties) {
 	override fun useOn(context: UseOnContext): InteractionResult {
@@ -54,11 +55,7 @@ class AdminWandItem(properties: Properties) : Item(properties) {
 		if (player.isShiftKeyDown) {
 			WandSelections.cycleMode(serverPlayer)
 		} else {
-			val state = WandSelections.state(serverPlayer)
-			serverPlayer.sendSystemMessage(Component.literal("Admin wand: ${state.summary()}").withStyle(ChatFormatting.GRAY))
-			state.regionSummary()?.let {
-				serverPlayer.sendSystemMessage(Component.literal(it).withStyle(ChatFormatting.GRAY))
-			}
+			QuestEditorNetworking.openEditor(serverPlayer)
 		}
 
 		return InteractionResultHolder.consume(stack)
@@ -68,6 +65,7 @@ class AdminWandItem(properties: Properties) : Item(properties) {
 		tooltip.add(Component.literal("Quest Framework admin authoring tool.").withStyle(ChatFormatting.GRAY))
 		tooltip.add(Component.literal("Right-click block: set position 1.").withStyle(ChatFormatting.DARK_GRAY))
 		tooltip.add(Component.literal("Sneak + right-click block: set position 2.").withStyle(ChatFormatting.DARK_GRAY))
+		tooltip.add(Component.literal("Right-click air: open quest editor.").withStyle(ChatFormatting.DARK_GRAY))
 		tooltip.add(Component.literal("Sneak + right-click air: cycle mode.").withStyle(ChatFormatting.DARK_GRAY))
 		tooltip.add(Component.literal("/qf wand overlay on/off: show authoring markers.").withStyle(ChatFormatting.DARK_GRAY))
 	}

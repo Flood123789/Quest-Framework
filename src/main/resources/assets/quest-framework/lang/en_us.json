@@ -4,5 +4,9 @@
   "item.quest-framework.dummy_key": "Quest Dummy Key",
   "item.quest-framework.dummy_tool": "Quest Dummy Tool",
   "item.quest-framework.dummy_weapon": "Quest Dummy Weapon",
-  "item.quest-framework.dummy_block_item": "Quest Dummy Block"
+  "item.quest-framework.dummy_block_item": "Quest Dummy Block",
+  "item.quest-framework.dummy_helmet": "Quest Dummy Helmet",
+  "item.quest-framework.dummy_chestplate": "Quest Dummy Chestplate",
+  "item.quest-framework.dummy_leggings": "Quest Dummy Leggings",
+  "item.quest-framework.dummy_boots": "Quest Dummy Boots"
 }

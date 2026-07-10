@@ -25,14 +25,26 @@ data class AiReply(
 )
 
 object AiChatClient {
-	fun complete(messages: List<AiMessage>): CompletableFuture<AiReply> {
+	fun complete(
+		messages: List<AiMessage>,
+		maxTokensOverride: Int? = null,
+		modelOverride: String? = null,
+		providerOverride: String? = null,
+		temperatureOverride: Double? = null,
+		responseFormat: JsonObject? = null,
+		requireStructuredOutputs: Boolean = false,
+	): CompletableFuture<AiReply> {
 		val config = ModConfig.current
-		val provider = Provider.fromId(config.ai.provider)
+		val provider = Provider.fromId(providerOverride?.takeIf { it.isNotBlank() } ?: config.ai.provider)
 		if (provider == Provider.DISABLED) {
 			return CompletableFuture.failedFuture(IllegalStateException("AI provider is disabled"))
 		}
 
-		val baseUrl = config.ai.selectedBaseUrl().trimEnd('/')
+		val baseUrl = when (provider) {
+			Provider.OPEN_ROUTER -> config.ai.openRouter.baseUrl
+			Provider.LOCAL -> config.ai.local.baseUrl
+			Provider.DISABLED -> ""
+		}.trimEnd('/')
 		if (baseUrl.isBlank()) {
 			return CompletableFuture.failedFuture(IllegalStateException("No AI base URL is configured"))
 		}
@@ -48,10 +60,35 @@ object AiChatClient {
 		}
 
 		val endpoint = URI.create("$baseUrl/chat/completions")
+		// Reasoning models (gpt-5 family) spend part of this budget on hidden
+		// reasoning tokens before emitting visible content, so the ceiling must be
+		// well above the size of the expected reply or the content comes back empty.
+		val maxTokens = (maxTokensOverride ?: config.ai.maxResponseTokens).coerceIn(64, 32768)
+		val model = modelOverride
+			?.takeIf { it.isNotBlank() }
+			?: when (provider) {
+				Provider.OPEN_ROUTER -> config.ai.openRouter.model
+				Provider.LOCAL -> config.ai.local.model
+				Provider.DISABLED -> "disabled"
+			}
+		val temperature = (temperatureOverride ?: config.ai.temperature).coerceIn(0.0, 2.0)
 		val body = JsonObject().apply {
-			addProperty("model", config.ai.selectedModel())
-			addProperty("max_tokens", config.ai.maxResponseTokens)
-			addProperty("temperature", config.ai.temperature)
+			addProperty("model", model)
+			addProperty("max_tokens", maxTokens)
+			// require_parameters filters OpenRouter endpoints by every parameter in the
+			// request; reasoning models such as openai/gpt-5 do not support temperature,
+			// so sending it alongside require_parameters yields "No endpoints found".
+			if (!(requireStructuredOutputs && provider == Provider.OPEN_ROUTER)) {
+				addProperty("temperature", temperature)
+			}
+			if (responseFormat != null) {
+				add("response_format", responseFormat)
+			}
+			if (requireStructuredOutputs && provider == Provider.OPEN_ROUTER) {
+				add("provider", JsonObject().apply {
+					addProperty("require_parameters", true)
+				})
+			}
 			add("messages", JsonArray().apply {
 				messages.forEach { message ->
 					add(JsonObject().apply {
@@ -94,19 +131,34 @@ object AiChatClient {
 		}
 
 		if (response.statusCode() !in 200..299) {
-			val message = root.getAsJsonObject("error")
+			val error = root.getAsJsonObject("error")
+			val message = error
 				?.get("message")
 				?.takeIf { it.isJsonPrimitive }
 				?.asString
 				?: "HTTP ${response.statusCode()}"
-			throw IllegalStateException("AI request failed: $message")
+			// OpenRouter hides the upstream provider's error behind a generic
+			// "Provider returned error" message; the detail lives in metadata.raw.
+			val raw = error
+				?.getAsJsonObject("metadata")
+				?.get("raw")
+				?.takeIf { it.isJsonPrimitive }
+				?.asString
+				?.take(500)
+			val detail = if (raw.isNullOrBlank()) message else "$message ($raw)"
+			throw IllegalStateException("AI request failed: $detail")
 		}
 
 		val choices = root.getAsJsonArray("choices")
-		val message = choices?.firstOrNull()?.asJsonObject?.getAsJsonObject("message")
+		val firstChoice = choices?.firstOrNull()?.asJsonObject
+		val message = firstChoice?.getAsJsonObject("message")
 		val content = message?.get("content")?.let(::readContent)?.trim().orEmpty()
 		if (content.isBlank()) {
-			throw IllegalStateException("AI provider returned an empty reply")
+			val finishReason = firstChoice?.get("finish_reason")
+				?.takeIf { it.isJsonPrimitive }
+				?.asString
+				?: "unknown"
+			throw IllegalStateException("AI provider returned an empty reply (finish_reason=$finishReason)")
 		}
 
 		return AiReply(

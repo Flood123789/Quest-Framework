@@ -1,0 +1,46 @@
+
+> Configure project :
+Fabric Loom: 1.17.13
+
+> Task :checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :processResources UP-TO-DATE
+> Task :processClientResources UP-TO-DATE
+> Task :processIncludeJars UP-TO-DATE
+> Task :sourcesJar
+> Task :processTestResources NO-SOURCE
+> Task :validateAccessWidener NO-SOURCE
+
+> Task :compileKotlin
+w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:46:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:57:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:68:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:79:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:90:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:101:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:112:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:123:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+
+> Task :remapSourcesJar
+> Task :compileJava UP-TO-DATE
+> Task :classes UP-TO-DATE
+
+> Task :compileClientKotlin
+w: file:///D:/MC/Quest%20Framework/src/client/kotlin/quest_framework/flood/client/QuestFrameworkClient.kt:14:3 'class BlockEntityRendererRegistry : Any' is deprecated. Deprecated in Java.
+
+> Task :compileClientJava
+> Task :jar
+> Task :clientClasses
+> Task :compileTestKotlin NO-SOURCE
+> Task :compileTestJava NO-SOURCE
+> Task :testClasses UP-TO-DATE
+> Task :test NO-SOURCE
+> Task :check UP-TO-DATE
+> Task :remapJar
+> Task :assemble
+> Task :build
+
+[Incubating] Problems report is available at: file:///D:/MC/Quest%20Framework/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 17s
+11 actionable tasks: 7 executed, 4 up-to-date
+=== BUILD EXIT CODE: 0 === 

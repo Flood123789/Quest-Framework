@@ -26,6 +26,8 @@ class AiSettings {
 	var requestTimeoutSeconds: Int = 45
 	var maxResponseTokens: Int = 700
 	var temperature: Double = 0.7
+	var questGeneration: QuestGenerationAiSettings = QuestGenerationAiSettings()
+	var imageGeneration: ImageGenerationAiSettings = ImageGenerationAiSettings()
 	var openRouter: OpenRouterSettings = OpenRouterSettings()
 	var local: LocalAiSettings = LocalAiSettings()
 
@@ -34,6 +36,8 @@ class AiSettings {
 		requestTimeoutSeconds = requestTimeoutSeconds.coerceIn(5, 180)
 		maxResponseTokens = maxResponseTokens.coerceIn(64, 4096)
 		temperature = temperature.coerceIn(0.0, 2.0)
+		questGeneration = questGeneration.normalize()
+		imageGeneration = imageGeneration.normalize()
 		openRouter = openRouter.normalize()
 		local = local.normalize()
 		return this
@@ -52,6 +56,87 @@ class AiSettings {
 	}
 }
 
+class QuestGenerationAiSettings {
+	var provider: String = Provider.OPEN_ROUTER.id
+	var model: String = "openai/gpt-5"
+	var maxResponseTokens: Int = 16384
+	var temperature: Double = 0.35
+	var useJsonSchema: Boolean = true
+	var requireStructuredOutputs: Boolean = true
+	var retryWithoutJsonSchema: Boolean = true
+
+	fun normalize(): QuestGenerationAiSettings {
+		provider = provider.trim().lowercase()
+		if (provider.isNotBlank()) {
+			provider = Provider.fromId(provider).id
+		}
+		model = if (provider.isBlank() && model.isBlank()) {
+			""
+		} else {
+			model.ifBlank { "openai/gpt-5" }.trim()
+		}
+		maxResponseTokens = maxResponseTokens.coerceIn(1024, 32768)
+		temperature = temperature.coerceIn(0.0, 2.0)
+		return this
+	}
+
+	fun selectedProvider(defaultProvider: String): String =
+		provider.ifBlank { Provider.fromId(defaultProvider).id }
+
+	fun selectedModel(defaultModel: String): String =
+		model.ifBlank { defaultModel }
+}
+
+class ImageGenerationAiSettings {
+	var enabled: Boolean = true
+	var autoGenerateForDraftQuests: Boolean = true
+	var provider: String = Provider.OPEN_ROUTER.id
+	var model: String = "google/gemini-2.5-flash-image"
+	// "chat_completions" sends an OpenRouter-style chat request with image modalities;
+	// "images" posts to an OpenAI-compatible /images/generations endpoint (gpt-image-1).
+	var endpoint: String = "chat_completions"
+	var baseUrl: String = ""
+	var apiKey: String = ""
+	var apiKeyEnvVar: String = ""
+	var size: String = "1024x1024"
+	var textureResolution: Int = 16
+	var requestTimeoutSeconds: Int = 120
+
+	fun normalize(): ImageGenerationAiSettings {
+		provider = provider.trim().lowercase()
+		if (provider.isNotBlank()) {
+			provider = Provider.fromId(provider).id
+		}
+		model = model.ifBlank { "google/gemini-2.5-flash-image" }.trim()
+		endpoint = endpoint.trim().lowercase()
+		if (endpoint != "images") {
+			endpoint = "chat_completions"
+		}
+		baseUrl = baseUrl.trim().trimEnd('/')
+		apiKey = apiKey.trim()
+		apiKeyEnvVar = apiKeyEnvVar.trim()
+		size = size.ifBlank { "1024x1024" }.trim()
+		textureResolution = textureResolution.coerceIn(8, 64)
+		requestTimeoutSeconds = requestTimeoutSeconds.coerceIn(10, 600)
+		return this
+	}
+
+	fun selectedProvider(defaultProvider: String): String =
+		provider.ifBlank { Provider.fromId(defaultProvider).id }
+
+	fun resolvedApiKey(): String {
+		if (apiKey.isNotBlank()) {
+			return apiKey
+		}
+
+		if (apiKeyEnvVar.isBlank()) {
+			return ""
+		}
+
+		return System.getenv(apiKeyEnvVar).orEmpty()
+	}
+}
+
 class OpenRouterSettings {
 	var baseUrl: String = "https://openrouter.ai/api/v1"
 	var apiKey: String = ""
@@ -61,6 +146,13 @@ class OpenRouterSettings {
 	var appName: String = "Quest Framework"
 	var preferJsonSchema: Boolean = true
 	var enableResponseHealing: Boolean = true
+	var paidQuestModels: MutableList<AiModelOption> = mutableListOf(
+		AiModelOption(
+			id = "openai/gpt-5",
+			label = "OpenAI GPT-5",
+			notes = "Paid OpenRouter model for quest generation and structured JSON output."
+		)
+	)
 	var freeTextModels: MutableList<AiModelOption> = mutableListOf(
 		AiModelOption(
 			id = "openrouter/free",
@@ -110,6 +202,19 @@ class OpenRouterSettings {
 			.filter { it.id.isNotBlank() }
 			.map { it.normalize() }
 			.toMutableList()
+		paidQuestModels = paidQuestModels
+			.filter { it.id.isNotBlank() }
+			.map { it.normalize() }
+			.toMutableList()
+		if (paidQuestModels.none { it.id == "openai/gpt-5" }) {
+			paidQuestModels.add(
+				AiModelOption(
+					id = "openai/gpt-5",
+					label = "OpenAI GPT-5",
+					notes = "Paid OpenRouter model for quest generation and structured JSON output."
+				)
+			)
+		}
 
 		if (freeTextModels.none { it.id == model } && model.endsWith(":free")) {
 			freeTextModels.add(
@@ -215,6 +320,7 @@ class StorageSettings {
 	var archetypesDirectory: String = "archetypes"
 	var generatedDirectory: String = "generated"
 	var draftsDirectory: String = "drafts"
+	var texturesDirectory: String = "textures"
 	var usePerQuestFolders: Boolean = true
 	var questDefinitionFileName: String = "quest.json"
 
@@ -224,6 +330,7 @@ class StorageSettings {
 		archetypesDirectory = safeDirectoryName(archetypesDirectory, "archetypes")
 		generatedDirectory = safeDirectoryName(generatedDirectory, "generated")
 		draftsDirectory = safeDirectoryName(draftsDirectory, "drafts")
+		texturesDirectory = safeDirectoryName(texturesDirectory, "textures")
 		questDefinitionFileName = safeFileName(questDefinitionFileName, "quest.json")
 		return this
 	}

@@ -3,7 +3,8 @@
 	"package": "quest_framework.flood.client.mixin",
 	"compatibilityLevel": "JAVA_17",
 	"client": [
-		"ExampleClientMixin"
+		"ExampleClientMixin",
+		"QuestArmorRenderMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1
