@@ -13,6 +13,7 @@ import java.nio.file.Path
 import java.time.Instant
 import java.util.UUID
 
+/** Loads, trims, and persists per-player NPC conversation continuity. */
 object NpcMemoryService {
 	private val gson: Gson = GsonBuilder()
 		.setPrettyPrinting()

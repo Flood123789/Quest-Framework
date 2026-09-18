@@ -1,0 +1,33 @@
+{
+  "name": "Story, Combat & Escort",
+  "category": "quest-framework:objectives",
+  "icon": "minecraft:iron_sword",
+  "sortnum": 0,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "title": "Dialogue",
+      "text": "$(bold)talk_to_npc / return_to_npc$()$(br)Set npc to an authored NPC ID.$(br2)$(code){type:'talk_to_npc',npc:'jarl'}$()$(br2)Use return_to_npc for the familiar turn-in wording; both complete when that NPC is spoken to."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Deliveries",
+      "text": "$(bold)deliver_item / deliver_items$()$(br)Set npc plus item for a quest item, or target for a vanilla item. count is consumed on turn-in.$(br2)$(code){type:'deliver_item',npc:'smith',target:'minecraft:iron_ingot',count:10}$()"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Combat",
+      "text": "$(bold)kill_mob / kill_mobs$()$(br)Use entityType for any vanilla mob. Use mob to require a named stage spawn. Optional place/anchor limits the kill area.$(br2)$(code){type:'kill_mobs',entityType:'minecraft:pillager',count:8}$()"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Following & Escort",
+      "text": "$(bold)npc_follow_player$(): NPC remains near the player at the destination.$(br)$(bold)escort_npc$(): NPC and player reach place/anchor.$(br)$(bold)follow_npc$(): NPC reaches the anchor while the player follows.$(br2)Set npc, place, anchor, and radius. Add movement nodes for scripted travel."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Entity Interaction",
+      "text": "$(bold)interact_entity$() completes on right-click. Set entityType, count, and optionally place/anchor.$(br2)$(code){type:'interact_entity',entityType:'minecraft:horse',count:1}$()"
+    }
+  ]
+}

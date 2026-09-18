@@ -24,6 +24,7 @@ private data class ActiveNpcMovement(
 		get() = nodes[nodeIndex]
 }
 
+/** Advances stage-specific NPC waypoint paths from the server tick event. */
 object QuestNpcMovementService {
 	private val activeMovements = mutableMapOf<UUID, ActiveNpcMovement>()
 

@@ -1,5 +1,6 @@
 package quest_framework.flood.place
 
+/** Named world region containing reusable, semantically named anchor points. */
 class PlaceDefinition {
 	var schemaVersion: Int = 1
 	var id: String = ""
@@ -37,6 +38,7 @@ class PlaceDefinition {
 	}
 }
 
+/** Inclusive axis-aligned block bounds; normalization orders both corners. */
 class PlaceBounds {
 	var min: MutableList<Int> = mutableListOf(0, 0, 0)
 	var max: MutableList<Int> = mutableListOf(0, 0, 0)
@@ -64,6 +66,7 @@ class PlaceBounds {
 	}
 }
 
+/** Exact block position within (or associated with) a [PlaceDefinition]. */
 class PlaceAnchor {
 	var x: Int = 0
 	var y: Int = 0

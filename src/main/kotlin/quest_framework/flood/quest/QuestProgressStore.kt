@@ -10,6 +10,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 
+/** Disk-backed, per-player quest progress cache scoped to the active world. */
 object QuestProgressStore {
 	private val gson: Gson = GsonBuilder()
 		.setPrettyPrinting()

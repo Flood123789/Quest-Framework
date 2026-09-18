@@ -10,6 +10,7 @@ import quest_framework.flood.npc.QuestNpcRegistry
 import quest_framework.flood.quest.QuestEngine
 import java.util.UUID
 
+/** Temporary chat focus; it is intentionally not persisted across restarts. */
 private data class ActiveNpcConversation(
 	val questId: String,
 	val npcId: String,
@@ -18,6 +19,11 @@ private data class ActiveNpcConversation(
 	var expiresAtTick: Long,
 )
 
+/**
+ * Routes ordinary player chat to the most recently focused nearby quest NPC.
+ * Returning `false` from Fabric's allow-chat callback consumes NPC-directed
+ * chat; the configured escape prefix deliberately bypasses that interception.
+ */
 object QuestNpcConversationManager {
 	private val activeConversations = mutableMapOf<UUID, ActiveNpcConversation>()
 	private val goodbyePattern = Regex(

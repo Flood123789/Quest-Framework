@@ -15,6 +15,7 @@ import net.minecraft.util.RandomSource
 import net.minecraft.world.level.block.state.BlockState
 import quest_framework.flood.block.QuestBlockEntity
 
+/** Renders a placed quest block using its stored shape and runtime texture. */
 class QuestBlockEntityRenderer(context: BlockEntityRendererProvider.Context) : BlockEntityRenderer<QuestBlockEntity> {
 	override fun render(
 		blockEntity: QuestBlockEntity,

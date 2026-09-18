@@ -9,6 +9,7 @@ import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
 import quest_framework.flood.registry.ModItems
 
+/** Captures entity selections and cleans up per-player wand state on logout. */
 object AdminWandEvents {
 	fun register() {
 		UseBlockCallback.EVENT.register { player, world, hand, hitResult ->

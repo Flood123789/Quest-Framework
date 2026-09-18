@@ -3,15 +3,23 @@ package quest_framework.flood.quest
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityCombatEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import net.fabricmc.fabric.api.event.player.UseBlockCallback
+import net.fabricmc.fabric.api.event.player.UseEntityCallback
 import net.minecraft.ChatFormatting
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.stats.Stats
 import net.minecraft.world.InteractionResult
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.Mob
+import net.minecraft.world.item.Item
+import net.minecraft.world.level.block.Block
 import quest_framework.flood.item.QuestItemContainerRegistry
+import quest_framework.flood.item.DummyConsumableQuestItem
 import quest_framework.flood.item.QuestItemService
+import quest_framework.flood.npc.BackgroundNpcService
 import quest_framework.flood.npc.QuestNpcFollowService
 import quest_framework.flood.npc.QuestNpcMovementService
 import quest_framework.flood.npc.QuestNpcRegistry
@@ -19,11 +27,21 @@ import quest_framework.flood.place.PlaceRegistry
 import java.util.UUID
 import kotlin.math.ceil
 
+/**
+ * Server-authoritative quest state machine.
+ *
+ * Fabric events are translated into objective progress here. This object owns
+ * stage advancement and completion; NPC dialogue, items, mobs, and UI services
+ * may report events or read summaries, but they do not advance state directly.
+ */
 object QuestEngine {
 	fun register() {
+		// Location/inventory/proximity objectives do not have a direct Minecraft
+		// event, so they are evaluated once per second rather than every tick.
 		ServerTickEvents.END_SERVER_TICK.register { server ->
 			if (server.tickCount % 20 == 0) {
 				server.playerList.players.forEach(::tickPlayer)
+				QuestMobService.tick(server)
 			}
 		}
 		ServerEntityCombatEvents.AFTER_KILLED_OTHER_ENTITY.register { _, entity, killedEntity ->
@@ -41,16 +59,43 @@ object QuestEngine {
 			if (!QuestItemService.isQuestItem(stack)) {
 				return@register InteractionResult.PASS
 			}
+			// Food and drink must be allowed to begin their normal hold-to-consume use,
+			// even while the crosshair is pointing at a block.
+			if (stack.item is DummyConsumableQuestItem) {
+				return@register InteractionResult.PASS
+			}
 			QuestItemService.handleUse(player, stack)
 			InteractionResult.CONSUME
 		}
+		UseEntityCallback.EVENT.register { player, world, hand, entity, _ ->
+			if (!world.isClientSide && player is ServerPlayer) {
+				onEntityInteracted(player, entity)
+			}
+			InteractionResult.PASS
+		}
 	}
 
-	fun start(player: ServerPlayer, questId: String): Boolean {
+	fun start(player: ServerPlayer, questId: String, allowInvalid: Boolean = false): Boolean {
 		val quest = QuestRegistry.find(questId) ?: return false
+		val validation = QuestValidator.validate(quest)
+		if (!allowInvalid && !validation.isValid) {
+			player.sendSystemMessage(
+				Component.literal("This quest is currently unavailable because its setup is incomplete.")
+					.withStyle(ChatFormatting.RED),
+			)
+			validation.issues
+				.filter { it.severity == QuestValidationSeverity.ERROR }
+				.take(3)
+				.forEach { issue ->
+					player.sendSystemMessage(Component.literal("- ${issue.message}").withStyle(ChatFormatting.GRAY))
+				}
+			return false
+		}
 		QuestNpcRegistry.returnQuestNpcsToStart(player.server, quest.id)
 		QuestItemContainerRegistry.refillTrackedContainers(player.server, quest.id)
 		val playerProgress = QuestProgressStore.get(player.server, player.uuid)
+		// Starting is a clean run: world actors and containers are reset before the
+		// new player progress record enters its first stage.
 		val progress = QuestProgress().apply {
 			this.questId = quest.id
 			this.active = true
@@ -60,6 +105,7 @@ object QuestEngine {
 		playerProgress.quests[quest.id] = progress
 		QuestProgressStore.save(player.server, playerProgress)
 		QuestNotificationService.questStarted(player, quest, progress)
+		BackgroundNpcService.onQuestStart(player.server, quest.id)
 		onStageEntered(player, quest, progress)
 		tickPlayer(player)
 		return true
@@ -81,6 +127,38 @@ object QuestEngine {
 			.filter { it.type == "talk_to_npc" || it.type == "return_to_npc" }
 			.filter { it.npc.isBlank() || it.npc == npcId }
 			.forEach { completeObjective(player, quest, progress, it.id) }
+		stage.objectives
+			.filter { it.type == "deliver_item" || it.type == "deliver_items" }
+			.filter { it.npc.isBlank() || it.npc == npcId }
+			.filter { it.id !in progress.completedObjectives }
+			.forEach { objective ->
+				val delivered = when {
+					objective.item.isNotBlank() && QuestItemService.countQuestItem(player, quest.id, objective.item) >= objective.count -> {
+						QuestItemService.removeQuestItem(player, quest.id, objective.item, objective.count)
+					}
+					objective.target.isNotBlank() && countVanillaItem(player, objective.target) >= objective.count ->
+						removeVanillaItem(player, objective.target, objective.count)
+					else -> 0
+				}
+				if (delivered >= objective.count) {
+					progress.objectiveProgress[objective.id] = delivered
+					completeObjective(player, quest, progress, objective.id)
+				} else {
+					player.sendSystemMessage(Component.literal("You do not have the required delivery yet.").withStyle(ChatFormatting.GRAY))
+				}
+			}
+	}
+
+	private fun onEntityInteracted(player: ServerPlayer, entity: Entity) {
+		val entityType = BuiltInRegistries.ENTITY_TYPE.getKey(entity.type).toString()
+		forEachActiveObjective(player) { quest, progress, objective ->
+			if (objective.type == "interact_entity" &&
+				(objective.entityType.isBlank() || objective.entityType == entityType) &&
+				matchesObjectiveLocation(entity, objective)
+			) {
+				incrementObjective(player, quest, progress, objective)
+			}
+		}
 	}
 
 	fun onItemUsed(player: ServerPlayer, questId: String, itemId: String): Boolean {
@@ -291,6 +369,16 @@ object QuestEngine {
 					"obtain_item" -> if (QuestItemService.countQuestItem(player, quest.id, objective.item) >= objective.count) {
 						completeObjective(player, quest, progress, objective.id)
 					}
+					"collect_item" -> updateInventoryObjective(player, quest, progress, objective)
+					"craft_item", "mine_block", "break_block", "place_block", "use_vanilla_item",
+					"breed_animals", "catch_fish", "trade_with_villager" ->
+						updateStatisticObjective(player, quest, progress, objective)
+					"reach_level" -> updateAbsoluteProgress(player, quest, progress, objective, player.experienceLevel)
+					"gain_experience" -> updateBaselineProgress(player, quest, progress, objective, player.totalExperience)
+					"survive", "wait" -> updateTimedObjective(player, quest, progress, objective)
+					"place_block_at_anchor" -> if (blockAtAnchorMatches(player, objective)) {
+						completeObjective(player, quest, progress, objective.id)
+					}
 					"npc_follow_player", "escort_npc" -> if (
 						PlaceRegistry.nearAnchor(player, objective.place, objective.anchor, objective.radius) &&
 						QuestNpcRegistry.isNpcNearPlayer(player.server, quest.id, objective.npc, player, objective.radius)
@@ -314,6 +402,8 @@ object QuestEngine {
 	}
 
 	private fun completeObjective(player: ServerPlayer, quest: QuestDefinition, progress: QuestProgress, objectiveId: String) {
+		// A set makes completion idempotent; multiple events in the same tick cannot
+		// grant the same stage rewards twice.
 		if (objectiveId in progress.completedObjectives) {
 			return
 		}
@@ -325,6 +415,8 @@ object QuestEngine {
 	}
 
 	private fun evaluateStage(player: ServerPlayer, quest: QuestDefinition, progress: QuestProgress) {
+		// Stage transition is centralized here so every objective source follows the
+		// same save → reward → cleanup → enter-next-stage ordering.
 		val stage = quest.stage(progress.currentStage) ?: return
 		if (!stage.objectives.all { it.id in progress.completedObjectives }) {
 			return
@@ -348,9 +440,11 @@ object QuestEngine {
 		} else {
 			progress.active = false
 			progress.completed = true
+			BackgroundNpcService.onQuestComplete(player.server, quest.id)
 			QuestNpcFollowService.stop(player.uuid, quest.id)
 			QuestNpcInteractionService.stop(player.uuid, quest.id)
 			QuestMobService.despawnQuestMobs(player.server, quest.id, player.uuid)
+			QuestNpcRegistry.despawnQuestNpcsOnComplete(player.server, quest.id)
 			QuestItemService.cleanupQuestItems(player, quest.id)
 			QuestItemContainerRegistry.cleanupTrackedContainers(player.server, quest.id)
 			QuestProgressStore.save(player.server, QuestProgressStore.get(player.server, player.uuid))
@@ -403,10 +497,112 @@ object QuestEngine {
 
 	private fun onStageEntered(player: ServerPlayer, quest: QuestDefinition, progress: QuestProgress) {
 		val stage = quest.stage(progress.currentStage) ?: return
+		stage.objectives.forEach { objective ->
+			statisticValue(player, objective)?.let { progress.objectiveBaselines.putIfAbsent(objective.id, it) }
+			if (objective.type == "gain_experience") {
+				progress.objectiveBaselines.putIfAbsent(objective.id, player.totalExperience)
+			}
+		}
 		QuestNpcMovementService.onStageEntered(player.server, quest.id, stage.id)
 		QuestNpcFollowService.onStageEntered(player, quest, stage)
 		QuestNpcInteractionService.onStageEntered(player, quest, stage)
 		QuestMobService.onStageEntered(player.server, quest, stage, player.uuid)
+		QuestProgressStore.save(player.server, QuestProgressStore.get(player.server, player.uuid))
+	}
+
+	private fun forEachActiveObjective(
+		player: ServerPlayer,
+		action: (QuestDefinition, QuestProgress, QuestObjective) -> Unit,
+	) {
+		val saved = QuestProgressStore.get(player.server, player.uuid)
+		saved.quests.values.filter { it.active && !it.completed }.forEach { progress ->
+			val quest = QuestRegistry.find(progress.questId) ?: return@forEach
+			val stage = quest.stage(progress.currentStage) ?: return@forEach
+			stage.objectives.filter { it.id !in progress.completedObjectives }.forEach { action(quest, progress, it) }
+		}
+	}
+
+	private fun incrementObjective(player: ServerPlayer, quest: QuestDefinition, progress: QuestProgress, objective: QuestObjective) {
+		val next = ((progress.objectiveProgress[objective.id] ?: 0) + 1).coerceAtMost(objective.count)
+		progress.objectiveProgress[objective.id] = next
+		QuestNotificationService.objectiveProgress(player, objective, next, objective.count)
+		if (next >= objective.count) completeObjective(player, quest, progress, objective.id)
+	}
+
+	private fun updateInventoryObjective(player: ServerPlayer, quest: QuestDefinition, progress: QuestProgress, objective: QuestObjective) {
+		val current = countVanillaItem(player, objective.target).coerceAtMost(objective.count)
+		updateAbsoluteProgress(player, quest, progress, objective, current)
+	}
+
+	private fun updateStatisticObjective(player: ServerPlayer, quest: QuestDefinition, progress: QuestProgress, objective: QuestObjective) {
+		val current = statisticValue(player, objective) ?: return
+		updateBaselineProgress(player, quest, progress, objective, current)
+	}
+
+	private fun updateBaselineProgress(player: ServerPlayer, quest: QuestDefinition, progress: QuestProgress, objective: QuestObjective, current: Int) {
+		val baseline = progress.objectiveBaselines.getOrPut(objective.id) { current }
+		updateAbsoluteProgress(player, quest, progress, objective, (current - baseline).coerceAtLeast(0))
+	}
+
+	private fun updateAbsoluteProgress(player: ServerPlayer, quest: QuestDefinition, progress: QuestProgress, objective: QuestObjective, current: Int) {
+		val next = maxOf(progress.objectiveProgress[objective.id] ?: 0, current.coerceAtMost(objective.count))
+		val old = progress.objectiveProgress.put(objective.id, next) ?: 0
+		if (next != old) QuestNotificationService.objectiveProgress(player, objective, next, objective.count)
+		if (next >= objective.count) completeObjective(player, quest, progress, objective.id)
+	}
+
+	private fun updateTimedObjective(player: ServerPlayer, quest: QuestDefinition, progress: QuestProgress, objective: QuestObjective) {
+		val locationOk = objective.place.isBlank() || PlaceRegistry.contains(player, objective.place)
+		if (!locationOk) return
+		val next = ((progress.objectiveProgress[objective.id] ?: 0) + 1).coerceAtMost(objective.durationSeconds)
+		progress.objectiveProgress[objective.id] = next
+		if (next >= objective.durationSeconds) completeObjective(player, quest, progress, objective.id)
+	}
+
+	private fun statisticValue(player: ServerPlayer, objective: QuestObjective): Int? = when (objective.type) {
+		"craft_item" -> registryItem(objective.target)?.let { player.stats.getValue(Stats.ITEM_CRAFTED, it) }
+		"mine_block", "break_block" -> registryBlock(objective.target)?.let { player.stats.getValue(Stats.BLOCK_MINED, it) }
+		"place_block", "use_vanilla_item" -> registryItem(objective.target)?.let { player.stats.getValue(Stats.ITEM_USED, it) }
+		"breed_animals" -> player.stats.getValue(Stats.CUSTOM, Stats.ANIMALS_BRED)
+		"catch_fish" -> player.stats.getValue(Stats.CUSTOM, Stats.FISH_CAUGHT)
+		"trade_with_villager" -> player.stats.getValue(Stats.CUSTOM, Stats.TRADED_WITH_VILLAGER)
+		else -> null
+	}
+
+	private fun blockAtAnchorMatches(player: ServerPlayer, objective: QuestObjective): Boolean {
+		val anchor = PlaceRegistry.anchorPosition(objective.place, objective.anchor) ?: return false
+		if (player.level().dimension().location().toString() != anchor.dimension) return false
+		val expected = registryBlock(objective.target) ?: return false
+		return player.server.getLevel(player.level().dimension())?.getBlockState(net.minecraft.core.BlockPos(anchor.x, anchor.y, anchor.z))?.block == expected
+	}
+
+	private fun matchesObjectiveLocation(entity: Entity, objective: QuestObjective): Boolean = when {
+		objective.place.isBlank() -> true
+		objective.anchor.isNotBlank() -> PlaceRegistry.nearAnchor(entity.level().dimension().location().toString(), entity.x, entity.y, entity.z, objective.place, objective.anchor, objective.radius)
+		else -> PlaceRegistry.contains(entity.level().dimension().location().toString(), entity.blockPosition(), objective.place)
+	}
+
+	private fun registryItem(id: String): Item? = ResourceLocation.tryParse(id)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) }
+	private fun registryBlock(id: String): Block? = ResourceLocation.tryParse(id)?.let { BuiltInRegistries.BLOCK.getOptional(it).orElse(null) }
+
+	private fun countVanillaItem(player: ServerPlayer, id: String): Int {
+		val item = registryItem(id) ?: return 0
+		return (0 until player.inventory.containerSize).sumOf { slot -> player.inventory.getItem(slot).takeIf { it.`is`(item) }?.count ?: 0 }
+	}
+
+	private fun removeVanillaItem(player: ServerPlayer, id: String, requested: Int): Int {
+		val item = registryItem(id) ?: return 0
+		var remaining = requested
+		for (slot in 0 until player.inventory.containerSize) {
+			if (remaining <= 0) break
+			val stack = player.inventory.getItem(slot)
+			if (!stack.`is`(item)) continue
+			val removed = minOf(stack.count, remaining)
+			stack.shrink(removed)
+			remaining -= removed
+		}
+		player.inventory.setChanged()
+		return requested - remaining
 	}
 
 	private fun matchesKilledMob(
@@ -427,24 +623,6 @@ object QuestEngine {
 				return false
 			}
 		}
-		if (objective.place.isNotBlank() && objective.anchor.isNotBlank()) {
-			return PlaceRegistry.nearAnchor(
-				killed.level().dimension().location().toString(),
-				killed.x,
-				killed.y,
-				killed.z,
-				objective.place,
-				objective.anchor,
-				objective.radius,
-			)
-		}
-		if (objective.place.isNotBlank()) {
-			return PlaceRegistry.contains(
-				killed.level().dimension().location().toString(),
-				killed.blockPosition(),
-				objective.place,
-			)
-		}
-		return true
+		return QuestMobService.matchesObjectiveLocationWithGrace(killed, objective.place, objective.anchor, objective.radius)
 	}
 }

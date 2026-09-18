@@ -1,5 +1,6 @@
 package quest_framework.flood.admin
 
+/** Determines which kind of world selection the admin wand records. */
 enum class WandMode(
 	val id: String,
 	val label: String,

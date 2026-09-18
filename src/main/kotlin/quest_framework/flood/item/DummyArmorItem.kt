@@ -23,6 +23,7 @@ class DummyArmorItem(type: Type, properties: Properties) : ArmorItem(DummyArmorM
 	}
 }
 
+/** Zero-stat material; authored attribute modifiers supply the real armor stats. */
 object DummyArmorMaterial : ArmorMaterial {
 	override fun getDurabilityForType(type: ArmorItem.Type): Int = 0
 

@@ -11,8 +11,8 @@ import quest_framework.flood.quest.QuestDefinition
 
 /**
  * Full customization sub-screen for a single quest item: identity, texture
- * controls, combat/armor/tool stats, durability, mining speed, and an
- * enchantment list. Edits mutate the same definition instance the quest
+ * controls, combat/armor/tool stats, consumable settings, and an enchantment
+ * list. Edits mutate the same definition instance the quest
  * editor holds; Save pushes the whole quest to the server.
  */
 class QuestItemDetailScreen(
@@ -134,6 +134,23 @@ class QuestItemDetailScreen(
 		info("Damage/speed: totals. Durability: uses, 0 = unbreakable. Mine Spd: iron pick = 6.", x, y + 22)
 		y += 44
 
+		if (item.baseDummyItem in CONSUMABLE_DUMMIES) {
+			section(if (item.baseDummyItem == "dummy_drink") "Drink" else "Food", x, y - 8)
+			intField("Nutrition", item.nutrition, x, y + 6, 64) { item.nutrition = it }
+			doubleField("Saturation", item.saturation, x + 74, y + 6, 70) { item.saturation = it }
+			textField("Effect ID (blank = none)", item.effect, x + 154, y + 6, 190) { item.effect = it }
+			intField("Seconds", item.effectDurationSeconds, x + 354, y + 6, 64) { item.effectDurationSeconds = it }
+			intField("Level - 1", item.effectAmplifier, x + 428, y + 6, 64) { item.effectAmplifier = it }
+			if (item.baseDummyItem == "dummy_drink") {
+				button(if (item.returnsBottle) "Bottle: yes" else "Bottle: no", x + 502, y + 6, 82, 18) {
+					item.returnsBottle = !item.returnsBottle
+					rebuild()
+				}
+			}
+			info("Example: minecraft:bad_omen, 120 seconds, level - 1 = 0.", x, y + 30)
+			y += 54
+		}
+
 		section("Enchantments", x, y - 8)
 		button("Add", x + 96, y - 12, 44, 16) {
 			enchantRows.add(EnchantRow("minecraft:unbreaking", 1))
@@ -245,11 +262,12 @@ class QuestItemDetailScreen(
 
 	companion object {
 		private val DUMMY_ITEMS = listOf(
-			"dummy_item", "dummy_key", "dummy_tool", "dummy_weapon", "dummy_block_item",
+			"dummy_item", "dummy_key", "dummy_tool", "dummy_weapon", "dummy_food", "dummy_drink", "dummy_block_item",
 			"dummy_torch", "dummy_stairs", "dummy_wall", "dummy_fence", "dummy_door", "dummy_slab", "dummy_carpet",
 			"dummy_helmet", "dummy_chestplate", "dummy_leggings", "dummy_boots",
 		)
 		private val ARMOR_DUMMIES = setOf("dummy_helmet", "dummy_chestplate", "dummy_leggings", "dummy_boots")
+		private val CONSUMABLE_DUMMIES = setOf("dummy_food", "dummy_drink")
 		private val ITEM_BEHAVIORS = listOf("", "advance_stage_on_use", "complete_objective_on_use", "unlock_anchor")
 		private val CLEANUP_MODES = listOf("remove_on_complete", "strip_tags_on_complete", "keep_as_reward", "keep", "keep_with_tags")
 		private val COMMON_ENCHANTMENTS = listOf(

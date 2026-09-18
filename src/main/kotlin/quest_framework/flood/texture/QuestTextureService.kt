@@ -29,6 +29,7 @@ import kotlin.io.path.extension
 import kotlin.io.path.nameWithoutExtension
 import kotlin.streams.asSequence
 
+/** Searchable metadata for one archived texture version. */
 class TextureLibraryEntry {
 	var questId: String = ""
 	var itemId: String = ""

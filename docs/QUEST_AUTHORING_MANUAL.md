@@ -226,7 +226,8 @@ This objective completes when the player talks to `mila_haystack` while this sta
       "Stay close to the rows at dusk. That is when the whispers start."
     ]
   },
-  "entityType": "minecraft:villager",
+	"entityType": "quest-framework:person",
+	"skinName": "",
   "hasStartPosition": false,
   "movement": []
 }
@@ -299,6 +300,12 @@ Use places for:
   "armorToughness": 0.0,
   "durability": 0,
   "miningSpeed": 0.0,
+	"nutrition": 0,
+	"saturation": 0.0,
+	"effect": "",
+	"effectDurationSeconds": 60,
+	"effectAmplifier": 0,
+	"returnsBottle": true,
   "glint": false,
   "enchantments": {}
 }
@@ -319,11 +326,44 @@ Supported dummy items:
 - `dummy_key`
 - `dummy_tool`
 - `dummy_weapon`
+- `dummy_food`
+- `dummy_drink`
 - `dummy_block_item`
+- `dummy_torch`
+- `dummy_stairs`
+- `dummy_wall`
+- `dummy_fence`
+- `dummy_door`
+- `dummy_slab`
+- `dummy_carpet`
 - `dummy_helmet`
 - `dummy_chestplate`
 - `dummy_leggings`
 - `dummy_boots`
+
+### Food And Drink Example
+
+Food and drink are generated quest items with a real eating or drinking animation. They can restore hunger and saturation and optionally apply any registered Minecraft status effect. Drinks can return a glass bottle.
+
+```json
+{
+  "id": "ancient_mummy_juice",
+  "baseItem": "",
+  "baseDummyItem": "dummy_drink",
+  "displayName": "Ancient Mummy Juice",
+  "lore": ["It tastes older than recorded history."],
+  "cleanup": "keep_as_reward",
+  "texturePrompt": "Dusty amber mummy juice in an ancient cracked glass bottle, Minecraft pixel item",
+  "nutrition": 0,
+  "saturation": 0.0,
+  "effect": "minecraft:bad_omen",
+  "effectDurationSeconds": 120,
+  "effectAmplifier": 0,
+  "returnsBottle": true
+}
+```
+
+`effectAmplifier` is zero-based: `0` means effect level I, `1` means level II. Generated block shells retain their full item data and texture after placement and drop the same generated item when broken.
 
 Supported item behaviors:
 
@@ -528,7 +568,8 @@ This is the minimum useful shape:
       "fallbackDialogue": {
         "default": ["Please listen near the barn. The field knows something."]
       },
-      "entityType": "minecraft:villager",
+			"entityType": "quest-framework:person",
+			"skinName": "",
       "hasStartPosition": false,
       "movement": []
     }

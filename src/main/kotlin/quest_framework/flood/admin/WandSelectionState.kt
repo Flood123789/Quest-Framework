@@ -7,6 +7,7 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.Entity
 import java.util.UUID
 
+/** Stable details captured when the wand selects a live entity. */
 data class WandTargetEntity(
 	val uuid: UUID,
 	val typeId: String,
@@ -14,6 +15,7 @@ data class WandTargetEntity(
 	val dimension: String,
 )
 
+/** In-memory authoring selection belonging to one server player. */
 data class WandSelectionState(
 	var mode: WandMode = WandMode.SELECT,
 	var dimension: String = "",
@@ -75,6 +77,7 @@ data class WandSelectionState(
 	private fun formatPos(pos: BlockPos): String = "${pos.x},${pos.y},${pos.z}"
 }
 
+/** Process-lifetime store for per-player wand modes and selected targets. */
 object WandSelections {
 	private val states = mutableMapOf<UUID, WandSelectionState>()
 

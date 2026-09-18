@@ -10,6 +10,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.Container
+import net.minecraft.world.effect.MobEffectInstance
 import net.minecraft.world.item.ArmorItem
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
@@ -19,6 +20,14 @@ import quest_framework.flood.quest.QuestRegistry
 import quest_framework.flood.registry.ModItems
 import java.util.UUID
 
+/**
+ * Converts [QuestItemDefinition] data into real ItemStacks and is the sole
+ * interpreter of Quest Framework item NBT.
+ *
+ * Keeping stack creation, identity checks, insertion/removal, cleanup, and use
+ * behavior together prevents commands, rewards, and containers from assigning
+ * subtly different metadata to the same authored item.
+ */
 object QuestItemService {
 	const val QUEST_ID_TAG = "QuestFrameworkQuestId"
 	const val ITEM_ID_TAG = "QuestFrameworkItemId"
@@ -26,6 +35,12 @@ object QuestItemService {
 	const val TEXTURE_TAG = "QuestFrameworkTexture"
 	const val MINING_SPEED_TAG = "QuestFrameworkMiningSpeed"
 	const val BLOCK_SHAPE_TAG = "QuestFrameworkBlockShape"
+	const val NUTRITION_TAG = "QuestFrameworkNutrition"
+	const val SATURATION_TAG = "QuestFrameworkSaturation"
+	const val EFFECT_TAG = "QuestFrameworkEffect"
+	const val EFFECT_DURATION_TAG = "QuestFrameworkEffectDuration"
+	const val EFFECT_AMPLIFIER_TAG = "QuestFrameworkEffectAmplifier"
+	const val RETURNS_BOTTLE_TAG = "QuestFrameworkReturnsBottle"
 	private const val CLEANUP_TAG = "QuestFrameworkCleanup"
 	private const val TARGET_PLACE_TAG = "QuestFrameworkTargetPlace"
 	private const val TARGET_ANCHOR_TAG = "QuestFrameworkTargetAnchor"
@@ -35,6 +50,8 @@ object QuestItemService {
 		val stack = ItemStack(item, count.coerceIn(1, 64))
 		stack.setHoverName(Component.literal(definition.displayName).withStyle(ChatFormatting.GOLD))
 
+		// These identity tags are the join between a registered shell ItemStack and
+		// its data-defined quest/item record.
 		val tag = stack.orCreateTag
 		tag.putString(QUEST_ID_TAG, questId)
 		tag.putString(ITEM_ID_TAG, definition.id)
@@ -52,6 +69,14 @@ object QuestItemService {
 		writeDurability(tag, item, definition)
 		if (definition.miningSpeed > 0.0) {
 			tag.putFloat(MINING_SPEED_TAG, definition.miningSpeed.toFloat())
+		}
+		if (definition.baseDummyItem == "dummy_food" || definition.baseDummyItem == "dummy_drink") {
+			tag.putInt(NUTRITION_TAG, definition.nutrition)
+			tag.putFloat(SATURATION_TAG, definition.saturation.toFloat())
+			tag.putString(EFFECT_TAG, definition.effect)
+			tag.putInt(EFFECT_DURATION_TAG, definition.effectDurationSeconds * 20)
+			tag.putInt(EFFECT_AMPLIFIER_TAG, definition.effectAmplifier)
+			tag.putBoolean(RETURNS_BOTTLE_TAG, definition.returnsBottle)
 		}
 		writeEnchantments(tag, definition)
 		writeLore(tag, definition)
@@ -230,6 +255,8 @@ object QuestItemService {
 	}
 
 	fun handleUse(player: ServerPlayer, stack: ItemStack) {
+		// The quest engine decides whether the use satisfies the active objective;
+		// this service only interprets the stack and applies item-specific behavior.
 		val questId = questId(stack)
 		val itemId = itemId(stack)
 		val quest = QuestRegistry.find(questId)
@@ -253,7 +280,72 @@ object QuestItemService {
 		}
 	}
 
+	/** Applies per-stack food/drink data, reports a quest-item use, and consumes one item. */
+	fun consume(player: ServerPlayer, stack: ItemStack, drink: Boolean): ItemStack {
+		val tag = stack.tag
+		val nutrition = tag?.getInt(NUTRITION_TAG)?.coerceIn(0, 20) ?: 0
+		val saturation = tag?.getFloat(SATURATION_TAG)?.coerceIn(0f, 20f) ?: 0f
+		if (nutrition > 0 || saturation > 0f) {
+			player.foodData.eat(nutrition, saturation)
+		}
+
+		val effectId = tag?.getString(EFFECT_TAG).orEmpty()
+		val effectLocation = ResourceLocation.tryParse(effectId)
+		val effect = effectLocation?.let { BuiltInRegistries.MOB_EFFECT.getOptional(it).orElse(null) }
+		if (effect != null) {
+			val duration = (tag?.getInt(EFFECT_DURATION_TAG) ?: 1_200).coerceIn(1, 1_728_000)
+			val amplifier = (tag?.getInt(EFFECT_AMPLIFIER_TAG) ?: 0).coerceIn(0, 255)
+			player.addEffect(MobEffectInstance(effect, duration, amplifier))
+		}
+
+		if (isQuestItem(stack)) {
+			QuestEngine.onItemUsed(player, questId(stack), itemId(stack))
+		}
+
+		if (player.abilities.instabuild) {
+			return stack
+		}
+		stack.shrink(1)
+		if (!drink || tag?.getBoolean(RETURNS_BOTTLE_TAG) == false) {
+			return stack
+		}
+
+		val bottle = ItemStack(Items.GLASS_BOTTLE)
+		if (stack.isEmpty) {
+			return bottle
+		}
+		if (!player.inventory.add(bottle)) {
+			player.drop(bottle, false)
+		}
+		return stack
+	}
+
+	fun consumableTooltip(stack: ItemStack): List<Component> {
+		val tag = stack.tag ?: return emptyList()
+		if (!tag.contains(NUTRITION_TAG) && !tag.contains(EFFECT_TAG)) return emptyList()
+		val lines = mutableListOf<Component>()
+		val nutrition = tag.getInt(NUTRITION_TAG)
+		val saturation = tag.getFloat(SATURATION_TAG)
+		if (nutrition > 0 || saturation > 0f) {
+			lines += Component.literal("Food: $nutrition, saturation: ${"%.1f".format(saturation)}")
+				.withStyle(ChatFormatting.BLUE)
+		}
+		val effectId = tag.getString(EFFECT_TAG)
+		val location = ResourceLocation.tryParse(effectId)
+		val effect = location?.let { BuiltInRegistries.MOB_EFFECT.getOptional(it).orElse(null) }
+		if (effect != null) {
+			val seconds = (tag.getInt(EFFECT_DURATION_TAG) / 20).coerceAtLeast(1)
+			val level = tag.getInt(EFFECT_AMPLIFIER_TAG) + 1
+			lines += Component.translatable(effect.descriptionId)
+				.append(Component.literal(" $level (${seconds}s)"))
+				.withStyle(ChatFormatting.DARK_PURPLE)
+		}
+		return lines
+	}
+
 	private fun dummyItem(id: String): Item = when (id) {
+		"dummy_food" -> ModItems.DUMMY_FOOD
+		"dummy_drink" -> ModItems.DUMMY_DRINK
 		"dummy_key" -> ModItems.DUMMY_KEY
 		"dummy_tool" -> ModItems.DUMMY_TOOL
 		"dummy_weapon" -> ModItems.DUMMY_WEAPON

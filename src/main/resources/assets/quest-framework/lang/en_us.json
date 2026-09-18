@@ -1,9 +1,13 @@
 {
+	"category.quest-framework": "Quest Framework",
+	"key.quest-framework.open_quest_log": "Open Quest Log",
   "item.quest-framework.admin_wand": "Quest Admin Wand",
   "item.quest-framework.dummy_item": "Quest Dummy Item",
   "item.quest-framework.dummy_key": "Quest Dummy Key",
   "item.quest-framework.dummy_tool": "Quest Dummy Tool",
   "item.quest-framework.dummy_weapon": "Quest Dummy Weapon",
+  "item.quest-framework.dummy_food": "Quest Dummy Food",
+  "item.quest-framework.dummy_drink": "Quest Dummy Drink",
   "item.quest-framework.dummy_block_item": "Quest Dummy Block",
   "item.quest-framework.dummy_helmet": "Quest Dummy Helmet",
   "item.quest-framework.dummy_chestplate": "Quest Dummy Chestplate",

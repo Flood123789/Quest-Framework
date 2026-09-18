@@ -1,6 +1,34 @@
 
 > Configure project :
-Fabric Loom: 1.17.13
+Fabric Loom: 1.17.19
+"Lock for cache='C:\Users\brand\.gradle\caches\fabric-loom', project=':'" is currently held by pid '85532'.
+Run with --info or --debug to show arguments, may reveal sensitive info
+- pid: 85532
+- command: C:\Users\brand\.vscode\extensions\redhat.java-1.55.0-win32-x64\jre\21.0.11-win32-x86_64\bin\java.exe
+- started at: 2026-08-09T16:56:20.119Z
+- user: FLOW\brand
+- parent:
+	- pid: 135252
+	- command: C:\Users\brand\.vscode\extensions\redhat.java-1.55.0-win32-x64\jre\21.0.11-win32-x86_64\bin\java.exe
+	- started at: 2026-08-09T06:30:57.640Z
+	- user: FLOW\brand
+	- parent:
+		- pid: 107628
+		- command: C:\Users\brand\AppData\Local\Programs\Microsoft VS Code\Code.exe
+		- started at: 2026-08-09T06:30:30.656Z
+		- user: FLOW\brand
+		- parent:
+			- title: 'quest-framework.json - Quest Framework - Visual Studio Code'
+			- pid: 71636
+			- command: C:\Users\brand\AppData\Local\Programs\Microsoft VS Code\Code.exe
+			- started at: 2026-08-09T06:11:20.927Z
+			- user: FLOW\brand
+			- parent:
+				- pid: 17640
+				- command: C:\Windows\explorer.exe
+				- started at: 2026-08-08T18:01:01.067Z
+				- user: FLOW\brand
+Waiting for lock to be released...
 
 > Task :checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :processResources UP-TO-DATE
@@ -9,27 +37,14 @@ Fabric Loom: 1.17.13
 > Task :sourcesJar
 > Task :processTestResources NO-SOURCE
 > Task :validateAccessWidener NO-SOURCE
-
-> Task :compileKotlin
-w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:46:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
-w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:57:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
-w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:68:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
-w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:79:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
-w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:90:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
-w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:101:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
-w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:112:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
-w: file:///D:/MC/Quest%20Framework/src/main/kotlin/quest_framework/flood/block/QuestPlaceableBlock.kt:123:15 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
-
 > Task :remapSourcesJar
+> Task :compileKotlin
 > Task :compileJava UP-TO-DATE
 > Task :classes UP-TO-DATE
-
-> Task :compileClientKotlin
-w: file:///D:/MC/Quest%20Framework/src/client/kotlin/quest_framework/flood/client/QuestFrameworkClient.kt:14:3 'class BlockEntityRendererRegistry : Any' is deprecated. Deprecated in Java.
-
-> Task :compileClientJava
+> Task :compileClientKotlin UP-TO-DATE
+> Task :compileClientJava UP-TO-DATE
 > Task :jar
-> Task :clientClasses
+> Task :clientClasses UP-TO-DATE
 > Task :compileTestKotlin NO-SOURCE
 > Task :compileTestJava NO-SOURCE
 > Task :testClasses UP-TO-DATE
@@ -39,8 +54,6 @@ w: file:///D:/MC/Quest%20Framework/src/client/kotlin/quest_framework/flood/clien
 > Task :assemble
 > Task :build
 
-[Incubating] Problems report is available at: file:///D:/MC/Quest%20Framework/build/reports/problems/problems-report.html
-
-BUILD SUCCESSFUL in 17s
-11 actionable tasks: 7 executed, 4 up-to-date
+BUILD SUCCESSFUL in 10s
+11 actionable tasks: 5 executed, 6 up-to-date
 === BUILD EXIT CODE: 0 === 

@@ -18,6 +18,7 @@ import quest_framework.flood.block.QuestStairsBlock
 import quest_framework.flood.block.QuestTorchBlock
 import quest_framework.flood.block.QuestWallBlock
 
+/** Registers dynamic quest block shells and their shared block-entity type. */
 object ModBlocks {
 	val DUMMY_BLOCK: Block = QuestCubeBlock(BlockBehaviour.Properties.copy(Blocks.STONE))
 	val DUMMY_TORCH_BLOCK: Block = QuestTorchBlock(BlockBehaviour.Properties.copy(Blocks.TORCH).lightLevel { 14 })

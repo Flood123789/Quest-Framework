@@ -14,6 +14,7 @@ import quest_framework.flood.quest.QuestDefinition
 import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO
 
+/** Sends editor proposals and applies authoritative snapshots on the client. */
 object QuestEditorClientNetworking {
 	private const val MAX_PACKET_CHARS = 1_048_576
 

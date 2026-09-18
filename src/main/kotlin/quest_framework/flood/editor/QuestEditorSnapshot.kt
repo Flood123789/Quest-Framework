@@ -7,6 +7,7 @@ import quest_framework.flood.place.PlaceDefinition
 import quest_framework.flood.quest.QuestDefinition
 import quest_framework.flood.quest.QuestValidationReport
 
+/** Authoritative server snapshot sent to populate or refresh the editor UI. */
 class QuestEditorSnapshot {
 	var quests: MutableList<QuestDefinition> = mutableListOf()
 	var places: MutableList<PlaceDefinition> = mutableListOf()
@@ -17,6 +18,7 @@ class QuestEditorSnapshot {
 	var setupTasks: MutableList<QuestEditorSetupTask> = mutableListOf()
 }
 
+/** Network-safe projection of the server's per-player admin-wand selection. */
 class QuestEditorWandSelection {
 	var mode: String = ""
 	var dimension: String = ""
@@ -43,12 +45,14 @@ class QuestEditorWandSelection {
 	}
 }
 
+/** Integer block position used in editor packets without Minecraft codecs. */
 class QuestEditorBlockPos(
 	var x: Int = 0,
 	var y: Int = 0,
 	var z: Int = 0,
 )
 
+/** Selected entity identity shown by the editor's setup controls. */
 class QuestEditorTargetEntity {
 	var uuid: String = ""
 	var typeId: String = ""
@@ -56,6 +60,7 @@ class QuestEditorTargetEntity {
 	var dimension: String = ""
 }
 
+/** Network form of a validation report, including individual issues. */
 class QuestEditorValidationReport {
 	var questId: String = ""
 	var summary: String = ""
@@ -83,12 +88,14 @@ class QuestEditorValidationReport {
 	}
 }
 
+/** One editor-displayable validation message and its model path. */
 class QuestEditorValidationIssue {
 	var severity: String = ""
 	var path: String = ""
 	var message: String = ""
 }
 
+/** Concrete in-world authoring step still needed for a quest definition. */
 class QuestEditorSetupTask {
 	var questId: String = ""
 	var category: String = ""
@@ -96,6 +103,7 @@ class QuestEditorSetupTask {
 	var detail: String = ""
 }
 
+/** Structured author input sent to AI-assisted quest drafting. */
 class QuestEditorDraftRequest {
 	var questId: String = ""
 	var title: String = ""
@@ -106,8 +114,26 @@ class QuestEditorDraftRequest {
 	var itemsAndRewards: String = ""
 	var mobsAndChallenges: String = ""
 	var tone: String = ""
+	var flowSections: MutableList<QuestEditorFlowSection> = mutableListOf()
 }
 
+/** One ordered story beat from the Flow tab's easy-mode quest builder. */
+class QuestEditorFlowSection {
+	var title: String = ""
+	var what: String = ""
+	var location: String = ""
+	var who: String = ""
+
+	fun normalize(index: Int): QuestEditorFlowSection {
+		title = title.trim().ifBlank { "Section ${index + 1}" }
+		what = what.trim()
+		location = location.trim()
+		who = who.trim()
+		return this
+	}
+}
+
+/** Editable planning summary produced before generating a full quest. */
 class QuestEditorDraftPreview {
 	var questId: String = ""
 	var title: String = ""

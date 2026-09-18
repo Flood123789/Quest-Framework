@@ -1,0 +1,38 @@
+{
+  "name": "Items, Mining & Crafting",
+  "category": "quest-framework:objectives",
+  "icon": "minecraft:iron_pickaxe",
+  "sortnum": 1,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "title": "Quest Items",
+      "text": "$(bold)obtain_item$() checks possession of an authored quest item.$(br2)$(code){type:'obtain_item',item:'ancient_relic',count:1}$()$(br2)$(bold)use_item$() completes when that authored item is used; its behavior may also require a target place/anchor."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Vanilla Collection",
+      "text": "$(bold)collect_item$() checks the current inventory for target and does not consume it.$(br2)$(code){type:'collect_item',target:'minecraft:wheat',count:20}$()$(br2)Use deliver_item when the turn-in should consume items."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Crafting",
+      "text": "$(bold)craft_item$() counts items crafted after the stage begins using vanilla statistics.$(br2)$(code){type:'craft_item',target:'minecraft:bread',count:6}$()$(br2)Items obtained from chests do not count as crafting."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Mining & Breaking",
+      "text": "$(bold)mine_block / break_block$() count the target block mined after stage entry.$(br2)$(code){type:'mine_block',target:'minecraft:iron_ore',count:12}$()$(br2)Both names share behavior; choose the wording that fits the quest."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Place & Use",
+      "text": "$(bold)place_block$() counts uses of the target block item.$(br)$(bold)use_vanilla_item$() counts uses of any target item.$(br2)$(code){type:'place_block',target:'minecraft:torch',count:8}$()$(br2)$(code){type:'use_vanilla_item',target:'minecraft:ender_pearl',count:1}$()"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Exact Construction",
+      "text": "$(bold)place_block_at_anchor$() checks that the target block exists exactly at an authored anchor.$(br2)$(code){type:'place_block_at_anchor',target:'minecraft:lever',place:'ruin',anchor:'socket'}$()"
+    }
+  ]
+}

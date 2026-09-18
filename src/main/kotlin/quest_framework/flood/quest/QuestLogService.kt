@@ -10,6 +10,7 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
 import quest_framework.flood.QuestFramework
 
+/** Builds quest-log snapshots from authoritative progress and opens the UI. */
 object QuestLogService {
 	val OPEN_QUEST_LOG: ResourceLocation = QuestFramework.id("open_quest_log")
 	private const val MAX_PACKET_CHARS = 1_048_576
@@ -38,7 +39,9 @@ object QuestLogService {
 				stage?.objectives?.forEach { objective ->
 					val done = objective.id in progress.completedObjectives
 					val progressCount = progress.objectiveProgress[objective.id] ?: 0
-					val countText = if (objective.count > 1) " ($progressCount/${objective.count})" else ""
+					val required = objective.requiredProgress()
+					val suffix = if (objective.type == "survive" || objective.type == "wait") "s" else ""
+					val countText = if (required > 1) " ($progressCount/$required$suffix)" else ""
 					entry.objectives.add(
 						QuestLogObjectiveEntry().apply {
 							id = objective.id

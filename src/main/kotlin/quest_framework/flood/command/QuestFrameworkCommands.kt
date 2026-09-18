@@ -1,6 +1,7 @@
 package quest_framework.flood.command
 
 import com.mojang.brigadier.Command
+import com.mojang.brigadier.arguments.BoolArgumentType
 import com.mojang.brigadier.arguments.DoubleArgumentType
 import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
@@ -24,6 +25,8 @@ import quest_framework.flood.config.Provider
 import quest_framework.flood.dialogue.NpcDialogueService
 import quest_framework.flood.item.QuestItemContainerRegistry
 import quest_framework.flood.item.QuestItemService
+import quest_framework.flood.npc.BackgroundNpcCluster
+import quest_framework.flood.npc.BackgroundNpcService
 import quest_framework.flood.npc.QuestNpcRegistry
 import quest_framework.flood.place.PlaceBounds
 import quest_framework.flood.place.PlaceDefinition
@@ -41,6 +44,13 @@ import quest_framework.flood.quest.QuestValidator
 import quest_framework.flood.quest.QuestLogService
 import quest_framework.flood.registry.ModItems
 
+/**
+ * Declares the entire administrator-facing `/qf` Brigadier command tree.
+ *
+ * Builder methods are grouped by the literal directly below `/qf`. Defining a
+ * builder is not enough: every top-level builder must also be attached in
+ * [register], otherwise Minecraft never sees the command.
+ */
 object QuestFrameworkCommands {
 	fun register() {
 		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
@@ -95,12 +105,16 @@ object QuestFrameworkCommands {
 					.then(mobSpawnCommands())
 					.then(interactionCommands())
 					.then(npcCommands())
+					.then(bgCommands())
 					.then(logCommands())
 					.then(questlogCommands())
 			)
+			// Player-friendly top-level alias; /qf questlog remains available.
+			dispatcher.register(questlogCommands())
 		}
 	}
 
+	// AI-assisted quest authoring and its provider/model controls.
 	private fun questGenerateCommands() = Commands.literal("questgen")
 		.requires { source -> source.hasPermission(2) }
 		.executes { context ->
@@ -214,6 +228,7 @@ object QuestFrameworkCommands {
 		return "$provider/$model ($schema)"
 	}
 
+	// Admin-wand selection, visualization, and mode controls.
 	private fun wandCommands() = Commands.literal("wand")
 		.requires { source -> source.hasPermission(2) }
 		.executes { context ->
@@ -332,6 +347,7 @@ object QuestFrameworkCommands {
 			tag.getBoolean(AdminWandItem.WAND_SHOW_EDITOR_OVERLAY_TAG)
 	}
 
+	// Named regions and anchors captured from wand selections.
 	private fun placeCommands() = Commands.literal("place")
 		.then(
 			Commands.literal("list")
@@ -405,6 +421,7 @@ object QuestFrameworkCommands {
 		)
 		.then(anchorCommands("anchor"))
 
+	// Quest lifecycle, definition editing, validation, and editor launch.
 	private fun questCommands() = Commands.literal("quest")
 		.then(
 			Commands.literal("list")
@@ -437,8 +454,20 @@ object QuestFrameworkCommands {
 						.executes { context ->
 							val player = context.source.playerOrException
 							val questId = StringArgumentType.getString(context, "quest")
-							if (!QuestEngine.start(player, questId)) {
+							val quest = QuestRegistry.find(questId)
+							if (quest == null) {
 								context.source.sendFailure(Component.literal("Unknown quest: $questId"))
+								return@executes 0
+							}
+							val adminOverride = context.source.hasPermission(2)
+							val validation = QuestValidator.validate(quest)
+							if (adminOverride && !validation.isValid) {
+								context.source.sendSuccess(
+									{ Component.literal("Admin test override: starting '$questId' with ${validation.errors} validation error(s).").withStyle(ChatFormatting.YELLOW) },
+									false,
+								)
+							}
+							if (!QuestEngine.start(player, questId, allowInvalid = adminOverride)) {
 								return@executes 0
 							}
 							Command.SINGLE_SUCCESS
@@ -555,6 +584,7 @@ object QuestFrameworkCommands {
 				)
 		)
 
+	// Quest-item definitions, player grants, textures, and tracked containers.
 	private fun itemCommands() = Commands.literal("item")
 		.then(
 			Commands.literal("list")
@@ -898,6 +928,7 @@ object QuestFrameworkCommands {
 				)
 		)
 
+	// Per-stage mob groups and their quest-item drops.
 	private fun mobSpawnCommands() = Commands.literal("mobspawn")
 		.requires { source -> source.hasPermission(2) }
 		.executes { context ->
@@ -1333,6 +1364,7 @@ object QuestFrameworkCommands {
 	private fun formatChance(chance: Double): String =
 		"${"%.0f".format(chance.coerceIn(0.0, 1.0) * 100.0)}%"
 
+	// Delayed stage actions performed by NPCs or world blocks.
 	private fun interactionCommands() = Commands.literal("interaction")
 		.requires { source -> source.hasPermission(2) }
 		.then(
@@ -1475,6 +1507,7 @@ object QuestFrameworkCommands {
 		return Command.SINGLE_SUCCESS
 	}
 
+	// Persistent quest NPC identity, dialogue, placement, and movement paths.
 	private fun npcCommands() = Commands.literal("npc")
 		.then(
 			Commands.literal("list")
@@ -1497,6 +1530,79 @@ object QuestFrameworkCommands {
 					context.source.sendSuccess({ Component.literal("Reloaded ${QuestNpcRegistry.all().size} Quest Framework NPC(s).") }, true)
 					Command.SINGLE_SUCCESS
 				}
+		)
+		.then(
+			Commands.literal("look")
+				.requires { source -> source.hasPermission(2) }
+				.then(
+					Commands.argument("quest", StringArgumentType.word())
+						.then(
+							Commands.argument("npc", StringArgumentType.word())
+								.then(
+									Commands.argument("enabled", BoolArgumentType.bool())
+										.executes { context ->
+											val questId = StringArgumentType.getString(context, "quest")
+											val npcId = StringArgumentType.getString(context, "npc")
+											val enabled = BoolArgumentType.getBool(context, "enabled")
+											val npc = QuestNpcRegistry.find(questId, npcId)
+											if (npc == null) {
+												context.source.sendFailure(Component.literal("NPC not found."))
+												return@executes 0
+											}
+											npc.lookAtPlayer = enabled
+											QuestNpcRegistry.save(npc)
+											context.source.sendSuccess({ Component.literal("Set lookAtPlayer=$enabled for ${npc.displayName}.") }, true)
+											Command.SINGLE_SUCCESS
+										}
+								)
+						)
+				)
+		)
+		.then(
+			Commands.literal("wander")
+				.requires { source -> source.hasPermission(2) }
+				.then(
+					Commands.argument("quest", StringArgumentType.word())
+						.then(
+							Commands.argument("npc", StringArgumentType.word())
+								.then(
+									Commands.argument("enabled", BoolArgumentType.bool())
+										.executes { context ->
+											val questId = StringArgumentType.getString(context, "quest")
+											val npcId = StringArgumentType.getString(context, "npc")
+											val enabled = BoolArgumentType.getBool(context, "enabled")
+											val npc = QuestNpcRegistry.find(questId, npcId)
+											if (npc == null) {
+												context.source.sendFailure(Component.literal("NPC not found."))
+												return@executes 0
+											}
+											npc.wanderMode = enabled
+											QuestNpcRegistry.save(npc)
+											context.source.sendSuccess({ Component.literal("Set wanderMode=$enabled for ${npc.displayName}.") }, true)
+											Command.SINGLE_SUCCESS
+										}
+										.then(
+											Commands.argument("radius", DoubleArgumentType.doubleArg(2.0, 64.0))
+												.executes { context ->
+													val questId = StringArgumentType.getString(context, "quest")
+													val npcId = StringArgumentType.getString(context, "npc")
+													val enabled = BoolArgumentType.getBool(context, "enabled")
+													val radius = DoubleArgumentType.getDouble(context, "radius")
+													val npc = QuestNpcRegistry.find(questId, npcId)
+													if (npc == null) {
+														context.source.sendFailure(Component.literal("NPC not found."))
+														return@executes 0
+													}
+													npc.wanderMode = enabled
+													npc.wanderRadius = radius
+													QuestNpcRegistry.save(npc)
+													context.source.sendSuccess({ Component.literal("Set wanderMode=$enabled (radius=$radius) for ${npc.displayName}.") }, true)
+													Command.SINGLE_SUCCESS
+												}
+										)
+								)
+						)
+				)
 		)
 		.then(
 			Commands.literal("create")
@@ -2059,6 +2165,74 @@ object QuestFrameworkCommands {
 		return SharedSuggestionProvider.suggest(stages, builder)
 	}
 
+	// Ambient/background NPC cluster authoring and spawning.
+	private fun bgCommands() = Commands.literal("bg")
+		.requires { source -> source.hasPermission(2) }
+		.then(
+			Commands.literal("list")
+				.executes { context ->
+					val clusters = BackgroundNpcService.allClusters()
+					val msg = if (clusters.isEmpty()) "No background NPC clusters configured." else clusters.joinToString("; ") { "${it.clusterId} (${it.count} npcs)" }
+					context.source.sendSuccess({ Component.literal(msg) }, false)
+					Command.SINGLE_SUCCESS
+				}
+		)
+		.then(
+			Commands.literal("create")
+				.requires { source -> source.isPlayer }
+				.then(
+					Commands.argument("clusterId", StringArgumentType.word())
+						.then(
+							Commands.argument("prompt", StringArgumentType.greedyString())
+								.executes { context ->
+									val player = context.source.playerOrException
+									val clusterId = StringArgumentType.getString(context, "clusterId")
+									val prompt = StringArgumentType.getString(context, "prompt")
+									val cluster = BackgroundNpcCluster().apply {
+										this.clusterId = clusterId
+										this.clusterPrompt = prompt
+										this.dimension = player.level().dimension().location().toString()
+										this.centerX = player.x
+										this.centerY = player.y
+										this.centerZ = player.z
+									}
+									BackgroundNpcService.saveCluster(cluster)
+									context.source.sendSuccess({ Component.literal("Created background NPC cluster $clusterId. Use /qf bg spawn $clusterId") }, true)
+									Command.SINGLE_SUCCESS
+								}
+						)
+				)
+		)
+		.then(
+			Commands.literal("spawn")
+				.then(
+					Commands.argument("clusterId", StringArgumentType.word())
+						.executes { context ->
+							val clusterId = StringArgumentType.getString(context, "clusterId")
+							val cluster = BackgroundNpcService.findCluster(clusterId)
+							if (cluster == null) {
+								context.source.sendFailure(Component.literal("Cluster $clusterId not found."))
+								return@executes 0
+							}
+							val count = BackgroundNpcService.spawnCluster(context.source.server, cluster)
+							context.source.sendSuccess({ Component.literal("Spawned $count background NPCs for cluster $clusterId.") }, true)
+							Command.SINGLE_SUCCESS
+						}
+				)
+		)
+		.then(
+			Commands.literal("clear")
+				.then(
+					Commands.argument("clusterId", StringArgumentType.word())
+						.executes { context ->
+							val clusterId = StringArgumentType.getString(context, "clusterId")
+							BackgroundNpcService.despawnCluster(context.source.server, clusterId)
+							context.source.sendSuccess({ Component.literal("Cleared background NPCs for cluster $clusterId.") }, true)
+							Command.SINGLE_SUCCESS
+						}
+				)
+		)
+
 	private fun logCommands() = Commands.literal("log")
 		.requires { source -> source.isPlayer }
 		.executes { context ->
@@ -2073,4 +2247,3 @@ object QuestFrameworkCommands {
 			Command.SINGLE_SUCCESS
 		}
 }
-

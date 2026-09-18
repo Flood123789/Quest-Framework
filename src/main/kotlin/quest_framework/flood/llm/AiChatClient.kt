@@ -14,16 +14,19 @@ import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 
+/** Provider-neutral chat message sent to an OpenAI-compatible endpoint. */
 data class AiMessage(
 	val role: String,
 	val content: String,
 )
 
+/** Normalized assistant text plus provider usage metadata. */
 data class AiReply(
 	val content: String,
 	val model: String,
 )
 
+/** Asynchronous OpenAI-compatible chat client configured through [ModConfig]. */
 object AiChatClient {
 	fun complete(
 		messages: List<AiMessage>,
@@ -35,9 +38,15 @@ object AiChatClient {
 		requireStructuredOutputs: Boolean = false,
 	): CompletableFuture<AiReply> {
 		val config = ModConfig.current
-		val provider = Provider.fromId(providerOverride?.takeIf { it.isNotBlank() } ?: config.ai.provider)
+		var provider = Provider.fromId(providerOverride?.takeIf { it.isNotBlank() } ?: config.ai.provider)
 		if (provider == Provider.DISABLED) {
-			return CompletableFuture.failedFuture(IllegalStateException("AI provider is disabled"))
+			if (config.ai.openRouter.resolvedApiKey().isNotBlank()) {
+				provider = Provider.OPEN_ROUTER
+			} else if (config.ai.local.baseUrl.isNotBlank() && config.ai.local.baseUrl != "http://localhost:11434") {
+				provider = Provider.LOCAL
+			} else {
+				return CompletableFuture.failedFuture(IllegalStateException("AI provider is disabled"))
+			}
 		}
 
 		val baseUrl = when (provider) {

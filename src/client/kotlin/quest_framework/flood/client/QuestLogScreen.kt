@@ -8,6 +8,7 @@ import quest_framework.flood.quest.QuestLogActiveEntry
 import quest_framework.flood.quest.QuestLogCompletedEntry
 import quest_framework.flood.quest.QuestLogSnapshot
 
+/** Read-only quest journal rendered from a server-authoritative snapshot. */
 class QuestLogScreen(
 	private val snapshot: QuestLogSnapshot,
 ) : Screen(Component.literal("Quest Log")) {

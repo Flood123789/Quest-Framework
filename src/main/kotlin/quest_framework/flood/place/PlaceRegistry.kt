@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 
+/** Resolved anchor including its owning dimension. */
 data class PlaceAnchorPosition(
 	val dimension: String,
 	val x: Int,
@@ -17,6 +18,7 @@ data class PlaceAnchorPosition(
 	val z: Int,
 )
 
+/** Loads, saves, and answers spatial queries for authored places and anchors. */
 object PlaceRegistry {
 	private val gson: Gson = GsonBuilder()
 		.setPrettyPrinting()
@@ -81,6 +83,20 @@ object PlaceRegistry {
 		return pos.x in bounds.min[0]..bounds.max[0] &&
 			pos.y in bounds.min[1]..bounds.max[1] &&
 			pos.z in bounds.min[2]..bounds.max[2]
+	}
+
+	/**
+	 * Like [contains], but expands the horizontal edge slightly for forgiving combat/objective checks.
+	 * The authored place remains the destination for movement; this is deliberately only a scoring grace.
+	 */
+	fun containsWithMargin(dimension: String, pos: BlockPos, placeId: String, horizontalMargin: Int): Boolean {
+		val place = find(placeId) ?: return false
+		if (place.dimension != dimension) return false
+		val bounds = place.bounds.normalize()
+		val margin = horizontalMargin.coerceIn(0, 16)
+		return pos.x in (bounds.min[0] - margin)..(bounds.max[0] + margin) &&
+			pos.y in (bounds.min[1] - 3)..(bounds.max[1] + 3) &&
+			pos.z in (bounds.min[2] - margin)..(bounds.max[2] + margin)
 	}
 
 	fun nearAnchor(player: ServerPlayer, placeId: String, anchorId: String, radiusBlocks: Double = 3.0): Boolean {

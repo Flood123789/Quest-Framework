@@ -1,0 +1,43 @@
+{
+  "name": "Mobs, Items & Rewards",
+  "category": "quest-framework:world",
+  "icon": "minecraft:chest",
+  "sortnum": 1,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "title": "Stage Mobs",
+      "text": "A stage spawn defines an ID, entity type, display name, count, place, anchor, radius, and quest-item drops. Reference its ID in a kill objective's mob field when only those spawned enemies should count. Spawned quest mobs are cleaned up on reset and completion."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Quest Items",
+      "text": "Quest items are data-driven shells with display name, lore, behavior, texture, equipment/tool/food stats, and cleanup mode. Supply them through tracked containers, mob drops, scripted inserts, or give_item rewards. obtain_item and use_item reference their item ID."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Food & Drink",
+      "text": "Pick $(bold)dummy_food$() or $(bold)dummy_drink$(), then open More. Set Nutrition, Saturation, optional Effect ID, Seconds, and Level - 1. Drinks can return a glass bottle. They can also count for a use_item objective when fully consumed."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Ancient Mummy Juice",
+      "text": "Example: name $(bold)Ancient Mummy Juice$(); use dummy_drink; set nutrition 0, saturation 0, effect $(code)minecraft:bad_omen$(), seconds 120, level - 1 to 0, and Bottle: yes. Give it a dusty amber bottle texture prompt."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Generated Blocks",
+      "text": "Generated block shells keep their full authored data when placed, including quest identity, name, lore, shape, and generated texture. Until custom loot rules are added, breaking one drops that same generated block item by default."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Rewards",
+      "text": "give_item grants an authored quest item. take_item/remove_item consumes a fixed count. take_percent_item removes a percentage. Rewards execute once per completed stage, even if multiple events report completion in the same tick."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Scripted Actions",
+      "text": "Stage actions can animate NPC hands, open/close/toggle doors, operate levers/buttons, and insert items into containers or furnaces after a delay. They run when the stage starts and are separate from objectives."
+    }
+  ]
+}

@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 
+/** JSON root for all tracked quest-loot containers. */
 class QuestItemContainerStore {
 	var schemaVersion: Int = 1
 	var containers: MutableList<QuestItemContainerReference> = mutableListOf()
@@ -29,6 +30,7 @@ class QuestItemContainerStore {
 	}
 }
 
+/** Persistent position and refill recipe for one tracked world container. */
 class QuestItemContainerReference {
 	var questId: String = ""
 	var itemId: String = ""
@@ -49,6 +51,10 @@ class QuestItemContainerReference {
 	fun pos(): BlockPos = BlockPos(x, y, z)
 }
 
+/**
+ * Persists chests/containers that should receive quest items and refills them
+ * when a quest is started or reset.
+ */
 object QuestItemContainerRegistry {
 	private val gson: Gson = GsonBuilder()
 		.setPrettyPrinting()

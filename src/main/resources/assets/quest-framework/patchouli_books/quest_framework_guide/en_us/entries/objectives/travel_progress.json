@@ -1,0 +1,28 @@
+{
+  "name": "Travel, Skills & Time",
+  "category": "quest-framework:objectives",
+  "icon": "minecraft:clock",
+  "sortnum": 2,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "title": "Travel",
+      "text": "$(bold)enter_place$() completes inside a place's bounds.$(br)$(bold)visit_anchor$() completes within radius of one anchor.$(br2)$(code){type:'enter_place',place:'bleak_falls'}$()$(br2)$(code){type:'visit_anchor',place:'bleak_falls',anchor:'chamber',radius:5}$()"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Professions",
+      "text": "$(bold)breed_animals$(), $(bold)catch_fish$(), and $(bold)trade_with_villager$() count vanilla statistics gained after stage entry.$(br2)Examples use only type and count: $(code){type:'catch_fish',count:5}$()."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Level & Experience",
+      "text": "$(bold)reach_level$() completes at the absolute XP level in count.$(br)$(bold)gain_experience$() counts total XP gained after the stage begins.$(br2)$(code){type:'reach_level',count:20}$()$(br2)$(code){type:'gain_experience',count:500}$()"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Timed Objectives",
+      "text": "$(bold)survive / wait$() count real active seconds. Set durationSeconds; optional place requires remaining inside its bounds.$(br2)$(code){type:'survive',place:'fort',durationSeconds:180}$()$(br2)Use wait for rituals, patrols, and construction timers."
+    }
+  ]
+}

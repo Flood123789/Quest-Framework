@@ -13,6 +13,7 @@ import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
 
+/** Places the matching quest block shell while preserving the stack's NBT. */
 class DummyQuestBlockItem(
 	block: Block,
 	properties: Properties,

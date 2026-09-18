@@ -3,6 +3,13 @@ package quest_framework.flood.quest
 import quest_framework.flood.item.QuestItemDefinition
 import quest_framework.flood.npc.QuestNpcDefinition
 
+/**
+ * Complete authored quest document stored by [QuestRegistry].
+ *
+ * These models deliberately use mutable properties and no-argument
+ * constructors: Gson, the editor, and network snapshots all operate on the
+ * same shape. Call [normalize] whenever data crosses one of those boundaries.
+ */
 class QuestDefinition {
 	var schemaVersion: Int = 1
 	var id: String = ""
@@ -15,6 +22,8 @@ class QuestDefinition {
 	var stages: MutableList<QuestStage> = mutableListOf()
 
 	fun normalize(): QuestDefinition {
+		// Normalization makes individual values safe and predictable. Referential
+		// integrity between stages/items/NPCs/places belongs to QuestValidator.
 		id = sanitizeId(id, "quest")
 		title = title.ifBlank { id }.trim()
 		description = description.trim()
@@ -43,6 +52,7 @@ class QuestDefinition {
 	}
 }
 
+/** One state in a quest's directed stage graph. A blank [nextStage] ends it. */
 class QuestStage {
 	var id: String = ""
 	var summary: String = ""
@@ -66,6 +76,7 @@ class QuestStage {
 	}
 }
 
+/** A condition watched by [QuestEngine] while its containing stage is active. */
 class QuestObjective {
 	var id: String = ""
 	var type: String = ""
@@ -76,8 +87,12 @@ class QuestObjective {
 	var item: String = ""
 	var mob: String = ""
 	var entityType: String = ""
+	/** Vanilla registry id used by item/block objectives (for example minecraft:iron_ingot). */
+	var target: String = ""
 	var count: Int = 1
 	var radius: Double = 6.0
+	/** Duration for timed/survival objectives. */
+	var durationSeconds: Int = 60
 
 	fun normalize(): QuestObjective {
 		id = QuestDefinition.sanitizeId(id, "objective")
@@ -89,12 +104,17 @@ class QuestObjective {
 		item = QuestDefinition.sanitizeId(item, "")
 		mob = QuestDefinition.sanitizeId(mob, "")
 		entityType = entityType.trim().lowercase()
+		target = target.trim().lowercase()
 		count = count.coerceIn(1, 999)
 		radius = radius.coerceIn(1.0, 64.0)
+		durationSeconds = durationSeconds.coerceIn(1, 86_400)
 		return this
 	}
+
+	fun requiredProgress(): Int = if (type == "survive" || type == "wait") durationSeconds else count
 }
 
+/** Delayed NPC or world action scheduled when a stage is entered. */
 class QuestInteractionAction {
 	var id: String = ""
 	var type: String = ""
@@ -122,6 +142,7 @@ class QuestInteractionAction {
 	}
 }
 
+/** Mob group spawned for a stage, including its quest-specific loot table. */
 class QuestMobSpawn {
 	var id: String = ""
 	var entityType: String = "minecraft:skeleton"
@@ -145,6 +166,7 @@ class QuestMobSpawn {
 	}
 }
 
+/** Chance and quantity for one authored quest-item drop. */
 class QuestMobDrop {
 	var item: String = ""
 	var count: Int = 1
@@ -158,6 +180,7 @@ class QuestMobDrop {
 	}
 }
 
+/** Effect granted when all objectives in a stage have completed. */
 class QuestReward {
 	var type: String = ""
 	var item: String = ""

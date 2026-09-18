@@ -8,6 +8,7 @@ import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket
 import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket
 import net.minecraft.server.level.ServerPlayer
 
+/** Centralizes player-facing titles, action bars, and quest chat formatting. */
 object QuestNotificationService {
 	fun questStarted(player: ServerPlayer, quest: QuestDefinition, progress: QuestProgress) {
 		val stage = quest.stage(progress.currentStage)

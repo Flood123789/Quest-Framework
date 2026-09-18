@@ -1,0 +1,33 @@
+{
+  "name": "Create a Quest",
+  "category": "quest-framework:basics",
+  "icon": "quest-framework:admin_wand",
+  "sortnum": 1,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "title": "1. Open the Editor",
+      "text": "Administrators use $(command)/qf wand$(), hold the wand, and right-click the air to open the editor. In the Quest tab create an ID, title, description, completion message, and start stage. IDs use lowercase letters, numbers, dots, dashes, and underscores."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "2. Build the Flow",
+      "text": "Add stages in the Stage tab. Give each a unique ID and summary. Set nextStage to another stage ID, or leave it blank for the final stage. Add one or more objectives and select their type with Pick."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "3. Connect Content",
+      "text": "Create quest items in Item, stage mobs in Mob, scripted world actions in Act, bounded regions and anchors in Place, and characters in NPCs. References are IDs: an objective's npc, item, place, anchor, or mob must match the authored object."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "4. Validate and Test",
+      "text": "Use the Check tab to find missing references and invalid registry IDs. Save each edited NPC and quest. Start with $(command)/qf quest start <id>$(), watch $(command)/questlog$(), and reset between runs with the quest reset command."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Objective Fields",
+      "text": "description is player-facing. count is the quantity. target is a vanilla item/block ID. npc, item, mob, place, and anchor reference authored content. entityType is a vanilla entity ID. radius controls proximity. durationSeconds controls survive/wait objectives."
+    }
+  ]
+}

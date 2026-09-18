@@ -10,6 +10,7 @@ import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.Level
 
+/** Generic item/tool/weapon shell whose actual behavior comes from quest NBT. */
 class DummyQuestItem(properties: Properties, private val mineable: Boolean = false) : Item(properties) {
 	// Mining speed is per-stack via NBT so one dummy tool item can be a slow
 	// shovel in one quest and a fast pickaxe in another.

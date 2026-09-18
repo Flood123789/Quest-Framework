@@ -2,6 +2,13 @@ package quest_framework.flood.item
 
 import quest_framework.flood.quest.QuestDefinition
 
+/**
+ * Authored behavior and presentation for a quest item.
+ *
+ * [baseItem] reuses a real registered item. When it is blank,
+ * [baseDummyItem] selects one of this mod's fixed shell items and the remaining
+ * properties are encoded in NBT by `QuestItemService`.
+ */
 class QuestItemDefinition {
 	var id: String = ""
 	var baseItem: String = ""
@@ -27,6 +34,13 @@ class QuestItemDefinition {
 	var armorToughness: Double = 0.0
 	var durability: Int = 0
 	var miningSpeed: Double = 0.0
+	// Per-stack food/drink values used by the dummy_food and dummy_drink shells.
+	var nutrition: Int = 0
+	var saturation: Double = 0.0
+	var effect: String = ""
+	var effectDurationSeconds: Int = 60
+	var effectAmplifier: Int = 0
+	var returnsBottle: Boolean = true
 	var glint: Boolean = false
 	var enchantments: MutableMap<String, Int> = linkedMapOf()
 
@@ -52,6 +66,17 @@ class QuestItemDefinition {
 		armorToughness = armorToughness.coerceIn(0.0, 20.0)
 		durability = durability.coerceIn(0, 1024)
 		miningSpeed = miningSpeed.coerceIn(0.0, 64.0)
+		nutrition = nutrition.coerceIn(0, 20)
+		saturation = saturation.coerceIn(0.0, 20.0)
+		effect = effect.trim().lowercase().let { value ->
+			when {
+				value.isBlank() -> ""
+				':' in value -> value
+				else -> "minecraft:$value"
+			}
+		}
+		effectDurationSeconds = effectDurationSeconds.coerceIn(1, 86_400)
+		effectAmplifier = effectAmplifier.coerceIn(0, 255)
 		enchantments = enchantments.entries
 			.filter { it.key.isNotBlank() }
 			.associate { entry ->

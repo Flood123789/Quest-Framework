@@ -9,6 +9,14 @@ import quest_framework.flood.npc.QuestNpcDefinition
 import quest_framework.flood.quest.QuestEngine
 import java.util.concurrent.CompletableFuture
 
+/**
+ * Produces in-character NPC speech from trusted quest context, authored
+ * characterization, and private short-term memory.
+ *
+ * AI is optional and failure-safe: disabled or failed requests use authored
+ * local dialogue. Replies are sanitized before display, and this service never
+ * changes quest progress.
+ */
 object NpcDialogueService {
 	fun reply(
 		npc: QuestNpcDefinition,
@@ -19,7 +27,7 @@ object NpcDialogueService {
 		val config = ModConfig.current
 		val questContext = QuestEngine.dialogueContext(player, contextQuestId, npc.npcId)
 		val stateKey = QuestEngine.dialogueStateKey(player, contextQuestId)
-		if (!config.runtime.enableAiDialogue || Provider.fromId(config.ai.provider) == Provider.DISABLED) {
+		if (!config.runtime.enableAiDialogue) {
 			val fallback = fallback(npc, questContext, stateKey, playerMessage)
 			NpcMemoryService.remember(player.server, npc, player.uuid, player.scoreboardName, playerMessage, fallback, questContext)
 			return CompletableFuture.completedFuture(fallback)
@@ -34,6 +42,8 @@ object NpcDialogueService {
 			?.joinToString(" | ")
 			?: npc.fallbackDialogue["default"]?.joinToString(" | ")
 			?: "No authored fallback dialogue for this state."
+		// Trusted state and private memory are labeled separately so stale dialogue
+		// continuity cannot override the server's current quest facts.
 		val messages = listOf(
 			AiMessage(
 				"system",

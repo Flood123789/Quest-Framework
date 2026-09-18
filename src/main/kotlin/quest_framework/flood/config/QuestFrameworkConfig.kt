@@ -1,5 +1,6 @@
 package quest_framework.flood.config
 
+/** Root object serialized to `quest-framework.json`. */
 class QuestFrameworkConfig {
 	var schemaVersion: Int = 1
 	var ai: AiSettings = AiSettings()
@@ -21,6 +22,7 @@ class QuestFrameworkConfig {
 	}
 }
 
+/** Shared AI provider settings plus specialized quest/image overrides. */
 class AiSettings {
 	var provider: String = Provider.DISABLED.id
 	var requestTimeoutSeconds: Int = 45
@@ -56,6 +58,7 @@ class AiSettings {
 	}
 }
 
+/** Optional provider/model overrides used only for structured quest drafting. */
 class QuestGenerationAiSettings {
 	var provider: String = Provider.OPEN_ROUTER.id
 	var model: String = "openai/gpt-5"
@@ -87,6 +90,7 @@ class QuestGenerationAiSettings {
 		model.ifBlank { defaultModel }
 }
 
+/** Image-model selection and post-processing controls for generated textures. */
 class ImageGenerationAiSettings {
 	var enabled: Boolean = true
 	var autoGenerateForDraftQuests: Boolean = true
@@ -137,6 +141,7 @@ class ImageGenerationAiSettings {
 	}
 }
 
+/** OpenRouter credentials and the curated models exposed by authoring commands. */
 class OpenRouterSettings {
 	var baseUrl: String = "https://openrouter.ai/api/v1"
 	var apiKey: String = ""
@@ -240,6 +245,7 @@ class OpenRouterSettings {
 	fun hasApiKey(): Boolean = resolvedApiKey().isNotBlank()
 }
 
+/** A selectable model ID and its user-facing label. */
 class AiModelOption(
 	var id: String = "",
 	var label: String = "",
@@ -253,6 +259,7 @@ class AiModelOption(
 	}
 }
 
+/** Connection details for an OpenAI-compatible locally hosted endpoint. */
 class LocalAiSettings {
 	var baseUrl: String = "http://127.0.0.1:11434/v1"
 	var apiKey: String = ""
@@ -282,6 +289,7 @@ class LocalAiSettings {
 	}
 }
 
+/** Limits and defaults applied while authors create or validate content. */
 class AuthoringSettings {
 	var requireAdminApprovalForAiDrafts: Boolean = true
 	var saveRejectedDrafts: Boolean = true
@@ -293,8 +301,9 @@ class AuthoringSettings {
 	}
 }
 
+/** Feature switches and proximity/time limits used while quests are running. */
 class RuntimeSettings {
-	var enableAiDialogue: Boolean = false
+	var enableAiDialogue: Boolean = true
 	var enableNpcMemory: Boolean = true
 	var npcShortTermMemoryTurns: Int = 12
 	var enableBackgroundNpcs: Boolean = true
@@ -314,6 +323,7 @@ class RuntimeSettings {
 	}
 }
 
+/** Configurable file and directory names below the mod's config root. */
 class StorageSettings {
 	var questsDirectory: String = "quests"
 	var placesDirectory: String = "places"
@@ -354,6 +364,7 @@ class StorageSettings {
 	}
 }
 
+/** AI backends understood by the provider-neutral LLM clients. */
 enum class Provider(val id: String) {
 	DISABLED("disabled"),
 	OPEN_ROUTER("openrouter"),

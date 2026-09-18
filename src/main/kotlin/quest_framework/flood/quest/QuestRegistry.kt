@@ -10,6 +10,10 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 
+/**
+ * Authoritative in-memory index and JSON persistence boundary for quest
+ * definitions. Stored documents are normalized on both read and write.
+ */
 object QuestRegistry {
 	private val gson: Gson = GsonBuilder()
 		.setPrettyPrinting()
@@ -27,6 +31,8 @@ object QuestRegistry {
 		quests.clear()
 		val root = ModConfig.configDirectory.resolve(ModConfig.current.storage.questsDirectory)
 		Files.createDirectories(root)
+		// The current storage layout is one folder per quest. Files outside that
+		// shape are intentionally ignored rather than treated as quest documents.
 		Files.list(root).use { questDirs ->
 			questDirs
 				.filter { Files.isDirectory(it) }

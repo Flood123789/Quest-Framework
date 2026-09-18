@@ -2,6 +2,7 @@ package quest_framework.flood.client
 
 import quest_framework.flood.item.QuestItemDefinition
 
+/** Chooses a sensible vanilla texture reference for each dummy item shape. */
 object QuestTextureReferenceDefaults {
 	fun forItem(item: QuestItemDefinition): String =
 		when (item.baseDummyItem) {
@@ -12,6 +13,8 @@ object QuestTextureReferenceDefaults {
 			"dummy_weapon" -> "minecraft:item/iron_sword"
 			"dummy_tool" -> ironToolFor(item.id.ifBlank { item.displayName })
 			"dummy_key" -> "minecraft:item/tripwire_hook"
+			"dummy_food" -> "minecraft:item/apple"
+			"dummy_drink" -> "minecraft:item/honey_bottle"
 			"dummy_item" -> "minecraft:item/paper"
 			else -> ""
 		}

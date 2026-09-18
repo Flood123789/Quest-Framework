@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
 import quest_framework.flood.quest.QuestLogService
 import quest_framework.flood.quest.QuestLogSnapshot
 
+/** Receives a server-built quest-log snapshot and opens the client screen. */
 object QuestLogClientNetworking {
 	private const val MAX_PACKET_CHARS = 1_048_576
 

@@ -1,0 +1,28 @@
+{
+  "name": "Places, Anchors & NPCs",
+  "category": "quest-framework:world",
+  "icon": "minecraft:villager_spawn_egg",
+  "sortnum": 0,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "title": "Places & Anchors",
+      "text": "A place is a named dimension and box selected with the admin wand. Anchors are named block positions inside or near it. Use bounds for regions (enter_place, timed defense) and anchors for exact destinations, spawns, interactions, and block placement."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Quest NPCs",
+      "text": "Generated NPCs use the player-shaped $(bold)Person$() mob by default. Set a Player Skin Name manually, use your own name, choose Random Skin, or leave it blank for a built-in default skin. You can still adopt or select another entity type."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Completion Despawn",
+      "text": "Toggle $(bold)Despawn: Yes$() on generic or temporary NPCs that should vanish when the quest ends. On final completion, only marked NPCs owned by that quest are discarded. Their binding is cleared, so restarting the quest can spawn them again at the saved start position."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Persistent Characters",
+      "text": "Leave Despawn set to No for recurring characters, town residents, shared NPCs, and quest givers needed after turn-in. Shared/global definitions are not removed by another quest's completion cleanup."
+    }
+  ]
+}

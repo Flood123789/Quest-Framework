@@ -10,9 +10,14 @@ import quest_framework.flood.QuestFramework
 import quest_framework.flood.admin.AdminWandItem
 import net.minecraft.world.item.ArmorItem
 import quest_framework.flood.item.DummyArmorItem
+import quest_framework.flood.item.DummyConsumableQuestItem
 import quest_framework.flood.item.DummyQuestBlockItem
 import quest_framework.flood.item.DummyQuestItem
 
+/**
+ * Registers the fixed item shells available to data-defined quest items.
+ * Runtime quest definitions customize these shells through NBT and renderers.
+ */
 object ModItems {
 	val ADMIN_WAND: Item = AdminWandItem(
 		Item.Properties()
@@ -23,6 +28,8 @@ object ModItems {
 	val DUMMY_KEY: Item = DummyQuestItem(Item.Properties().stacksTo(16))
 	val DUMMY_TOOL: Item = DummyQuestItem(Item.Properties().durability(1024), mineable = true)
 	val DUMMY_WEAPON: Item = DummyQuestItem(Item.Properties().durability(1024), mineable = true)
+	val DUMMY_FOOD: Item = DummyConsumableQuestItem(Item.Properties().stacksTo(64), drink = false)
+	val DUMMY_DRINK: Item = DummyConsumableQuestItem(Item.Properties().stacksTo(16), drink = true)
 	val DUMMY_BLOCK_ITEM: Item = DummyQuestBlockItem(ModBlocks.DUMMY_BLOCK, Item.Properties().stacksTo(64))
 	val DUMMY_TORCH_ITEM: Item = DummyQuestBlockItem(ModBlocks.DUMMY_TORCH_BLOCK, Item.Properties().stacksTo(64))
 	val DUMMY_STAIRS_ITEM: Item = DummyQuestBlockItem(ModBlocks.DUMMY_STAIRS_BLOCK, Item.Properties().stacksTo(64))
@@ -43,6 +50,8 @@ object ModItems {
 		Registry.register(BuiltInRegistries.ITEM, QuestFramework.id("dummy_key"), DUMMY_KEY)
 		Registry.register(BuiltInRegistries.ITEM, QuestFramework.id("dummy_tool"), DUMMY_TOOL)
 		Registry.register(BuiltInRegistries.ITEM, QuestFramework.id("dummy_weapon"), DUMMY_WEAPON)
+		Registry.register(BuiltInRegistries.ITEM, QuestFramework.id("dummy_food"), DUMMY_FOOD)
+		Registry.register(BuiltInRegistries.ITEM, QuestFramework.id("dummy_drink"), DUMMY_DRINK)
 		Registry.register(BuiltInRegistries.ITEM, QuestFramework.id("dummy_block_item"), DUMMY_BLOCK_ITEM)
 		Registry.register(BuiltInRegistries.ITEM, QuestFramework.id("dummy_torch"), DUMMY_TORCH_ITEM)
 		Registry.register(BuiltInRegistries.ITEM, QuestFramework.id("dummy_stairs"), DUMMY_STAIRS_ITEM)
@@ -62,6 +71,8 @@ object ModItems {
 			entries.accept(DUMMY_KEY)
 			entries.accept(DUMMY_TOOL)
 			entries.accept(DUMMY_WEAPON)
+			entries.accept(DUMMY_FOOD)
+			entries.accept(DUMMY_DRINK)
 			entries.accept(DUMMY_BLOCK_ITEM)
 			entries.accept(DUMMY_TORCH_ITEM)
 			entries.accept(DUMMY_STAIRS_ITEM)

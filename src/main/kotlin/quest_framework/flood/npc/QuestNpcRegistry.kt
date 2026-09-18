@@ -15,11 +15,19 @@ import quest_framework.flood.QuestFramework
 import quest_framework.flood.admin.WandSelections
 import quest_framework.flood.config.ModConfig
 import quest_framework.flood.place.PlaceRegistry
+import quest_framework.flood.registry.ModEntities
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 
+/**
+ * Persistence and live-entity bridge for authored quest NPCs.
+ *
+ * Definitions are keyed by quest plus NPC ID, while [entityUuid] binds a
+ * definition to its current Minecraft entity. Lookup intentionally falls back
+ * through shared/global definitions for reusable characters.
+ */
 object QuestNpcRegistry {
 	private val gson: Gson = GsonBuilder()
 		.setPrettyPrinting()
@@ -91,7 +99,8 @@ object QuestNpcRegistry {
 			this.questId = questId
 			this.npcId = npcId
 			this.displayName = displayName
-			this.entityType = "minecraft:villager"
+			this.entityType = "quest-framework:person"
+			this.skinName = PersonSkinNames.random()
 			this.dimension = player.level().dimension().location().toString()
 			this.x = player.x
 			this.y = player.y
@@ -193,6 +202,22 @@ object QuestNpcRegistry {
 		return npcs.values
 			.filter { it.questId == normalizedQuest }
 			.count { returnToStart(server, it) != null }
+	}
+
+	/** Removes only quest-owned NPCs explicitly marked for end-of-quest cleanup. */
+	fun despawnQuestNpcsOnComplete(server: MinecraftServer, questId: String): Int {
+		val normalizedQuest = QuestNpcDefinition.sanitizeId(questId, "default_quest")
+		var removed = 0
+		npcs.values.filter { it.questId == normalizedQuest && it.despawnOnQuestComplete }.forEach { definition ->
+			val entity = findEntity(server, definition)
+			if (entity != null) {
+				entity.discard()
+				removed += 1
+			}
+			definition.entityUuid = ""
+			save(definition)
+		}
+		return removed
 	}
 
 	fun startSummary(questId: String, npcId: String): String? {
@@ -300,8 +325,9 @@ object QuestNpcRegistry {
 		return definition
 	}
 
-	fun saveFromEditor(definition: QuestNpcDefinition): QuestNpcDefinition {
+	fun saveFromEditor(server: MinecraftServer, definition: QuestNpcDefinition): QuestNpcDefinition {
 		val normalized = definition.normalize()
+		(findEntity(server, normalized) as? PersonEntity)?.setSkinName(normalized.skinName)
 		save(normalized)
 		npcs[key(normalized.questId, normalized.npcId)] = normalized
 		return normalized
@@ -377,6 +403,8 @@ object QuestNpcRegistry {
 	}
 
 	fun spawn(server: MinecraftServer, definition: QuestNpcDefinition, replaceExisting: Boolean): Mob? {
+		// Reusing the bound UUID avoids duplicate NPCs after reloads. Replacement is
+		// reserved for explicit authoring moves or resets.
 		val normalized = definition.normalize()
 		if (replaceExisting) {
 			findEntity(server, normalized)?.discard()
@@ -386,7 +414,7 @@ object QuestNpcRegistry {
 			it.dimension().location().toString() == normalized.dimension
 		} ?: return null
 
-		val entityType = entityType(normalized.entityType) ?: EntityType.VILLAGER
+		val entityType = entityType(normalized.entityType) ?: ModEntities.PERSON
 		val entity = entityType.create(level) as? Mob ?: return null
 		entity.moveTo(normalized.x, normalized.y, normalized.z, normalized.yaw, 0.0f)
 		configureEntity(entity, normalized)
@@ -427,6 +455,7 @@ object QuestNpcRegistry {
 		entity.addTag("quest_framework_npc")
 		entity.addTag("qf_quest_${definition.questId}")
 		entity.addTag("qf_npc_${definition.npcId}")
+		(entity as? PersonEntity)?.setSkinName(definition.skinName)
 	}
 
 	private fun loadNpcFile(path: Path) {
@@ -440,7 +469,7 @@ object QuestNpcRegistry {
 		}
 	}
 
-	private fun save(definition: QuestNpcDefinition) {
+	fun save(definition: QuestNpcDefinition) {
 		val path = npcPath(definition)
 		Files.createDirectories(path.parent)
 		Files.newBufferedWriter(path, StandardCharsets.UTF_8).use { writer ->

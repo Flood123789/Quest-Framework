@@ -19,6 +19,7 @@ private data class ActiveNpcFollow(
 	val speed: Double = 1.05,
 )
 
+/** Tracks NPCs configured to follow a particular player during a quest stage. */
 object QuestNpcFollowService {
 	private val activeFollows = mutableMapOf<String, ActiveNpcFollow>()
 

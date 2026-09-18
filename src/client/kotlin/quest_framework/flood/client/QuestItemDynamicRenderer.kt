@@ -40,6 +40,8 @@ object QuestItemDynamicRenderer {
 		registerSprite(ModItems.DUMMY_KEY, vanillaItemTexture("iron_nugget"))
 		registerSprite(ModItems.DUMMY_TOOL, vanillaItemTexture("iron_pickaxe"))
 		registerSprite(ModItems.DUMMY_WEAPON, vanillaItemTexture("iron_sword"))
+		registerSprite(ModItems.DUMMY_FOOD, vanillaItemTexture("apple"))
+		registerSprite(ModItems.DUMMY_DRINK, vanillaItemTexture("honey_bottle"))
 		registerSprite(ModItems.DUMMY_HELMET, vanillaItemTexture("iron_helmet"))
 		registerSprite(ModItems.DUMMY_CHESTPLATE, vanillaItemTexture("iron_chestplate"))
 		registerSprite(ModItems.DUMMY_LEGGINGS, vanillaItemTexture("iron_leggings"))

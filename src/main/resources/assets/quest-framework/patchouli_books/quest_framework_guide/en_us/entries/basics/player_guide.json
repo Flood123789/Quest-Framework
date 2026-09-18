@@ -1,0 +1,23 @@
+{
+  "name": "Player Quest Log",
+  "category": "quest-framework:basics",
+  "icon": "minecraft:book",
+  "sortnum": 0,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "title": "Opening the Log",
+      "text": "Run $(command)/questlog$() at any time. $(command)/qf questlog$() and $(command)/qf log$() are aliases. The log shows active quests, current stage summaries, objective checkboxes, counted progress, and completed quests."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Optional Hotkey",
+      "text": "Open Options > Controls > Key Binds, find the $(bold)Quest Framework$() category, and bind $(bold)Open Quest Log$(). It is intentionally unbound by default so it cannot conflict with a modpack's controls."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Quest Flow",
+      "text": "A quest begins at its start stage. Every objective in the active stage must finish. Rewards are granted once, then the quest moves to nextStage. A blank nextStage ends the quest and performs item, mob, container, background-NPC, and configured quest-NPC cleanup."
+    }
+  ]
+}

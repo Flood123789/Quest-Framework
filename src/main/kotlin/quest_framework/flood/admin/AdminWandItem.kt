@@ -14,6 +14,11 @@ import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.Level
 import quest_framework.flood.editor.QuestEditorNetworking
 
+/**
+ * Operator-only authoring tool. Block/entity interactions update the
+ * server-side [WandSelections] store and mirror block selections into item NBT
+ * so the client overlay can render without a separate selection packet.
+ */
 class AdminWandItem(properties: Properties) : Item(properties) {
 	override fun useOn(context: UseOnContext): InteractionResult {
 		val player = context.player as? ServerPlayer ?: return InteractionResult.SUCCESS

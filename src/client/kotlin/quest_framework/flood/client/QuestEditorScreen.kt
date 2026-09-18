@@ -8,12 +8,14 @@ import net.minecraft.network.chat.Component
 import quest_framework.flood.editor.QuestEditorDraftPreview
 import quest_framework.flood.editor.QuestEditorBlockPos
 import quest_framework.flood.editor.QuestEditorDraftRequest
+import quest_framework.flood.editor.QuestEditorFlowSection
 import quest_framework.flood.editor.QuestEditorNetworking
 import quest_framework.flood.editor.QuestEditorSnapshot
 import quest_framework.flood.item.QuestItemContainerReference
 import quest_framework.flood.item.QuestItemDefinition
 import quest_framework.flood.npc.QuestNpcDefinition
 import quest_framework.flood.npc.QuestNpcMovementStep
+import quest_framework.flood.npc.PersonSkinNames
 import quest_framework.flood.place.PlaceAnchor
 import quest_framework.flood.place.PlaceBounds
 import quest_framework.flood.place.PlaceDefinition
@@ -26,6 +28,13 @@ import quest_framework.flood.quest.QuestReward
 import quest_framework.flood.quest.QuestStage
 import quest_framework.flood.texture.QuestTextureService
 
+/**
+ * Multi-tab in-game authoring UI over a mutable copy of [QuestEditorSnapshot].
+ *
+ * The screen rebuilds vanilla widgets when tabs or selections change. Helpers
+ * below are grouped into layout, model selection/mutation, server operations,
+ * and custom drawing sections to keep this otherwise large screen navigable.
+ */
 class QuestEditorScreen(
 	private var snapshot: QuestEditorSnapshot,
 	private var status: String,
@@ -42,6 +51,16 @@ class QuestEditorScreen(
 		NPCS("NPCs"),
 		PATHS("Paths"),
 		VALIDATE("Check"),
+	}
+	private enum class ObjectiveFieldFilter(val label: String) {
+		ALL("All Fields"),
+		KILL_MOBS("Kill Mobs"),
+		COLLECT_DROPS("Collect Drops"),
+		NPC("NPC / Talk"),
+		LOCATION("Location"),
+		QUEST_ITEM("Quest Item"),
+		VANILLA_TARGET("Vanilla Target"),
+		TIMED("Timed / Survive"),
 	}
 
 	private data class Label(val text: String, val x: Int, val y: Int, val color: Int = 0xFFE6E6E6.toInt())
@@ -66,6 +85,15 @@ class QuestEditorScreen(
 		val border: Int,
 	)
 	private data class FlowEdge(val x1: Int, val y1: Int, val x2: Int, val y2: Int, val color: Int)
+	private data class FlowSectionHitbox(val index: Int, val x: Int, val y: Int, val w: Int, val h: Int)
+	private data class FlowSectionSpec(val title: String, val what: String, val location: String, val who: String)
+	private data class FlowExample(
+		val id: String,
+		val title: String,
+		val description: String,
+		val tone: String,
+		val sections: List<FlowSectionSpec>,
+	)
 
 	private val formRow = 52
 	private val formBlock = 64
@@ -83,6 +111,7 @@ class QuestEditorScreen(
 	private var selectedAnchorIndex = 0
 	private var selectedNpcIndex = 0
 	private var selectedMovementIndex = 0
+	private var objectiveFieldFilter = ObjectiveFieldFilter.ALL
 	private var containerCount = 1
 	private var pendingDeleteQuestId: String? = null
 	private val expandedSets = mutableSetOf<String>()
@@ -101,6 +130,12 @@ class QuestEditorScreen(
 	private var draftMobsAndChallenges = ""
 	private var draftTone = ""
 	private var draftPreviewSummary = ""
+	private var flowEditMode = false
+	private var flowEditQuestId = ""
+	private var selectedFlowSectionIndex = 0
+	private var draggingFlowSectionIndex = -1
+	private var nextFlowExampleIndex = 0
+	private val easyFlowSections = mutableListOf<QuestEditorFlowSection>()
 	private var dirty = false
 
 	private val labels = mutableListOf<Label>()
@@ -109,6 +144,7 @@ class QuestEditorScreen(
 	private val scrollIndicators = mutableListOf<ScrollIndicator>()
 	private val flowBoxes = mutableListOf<FlowBox>()
 	private val flowEdges = mutableListOf<FlowEdge>()
+	private val flowSectionHitboxes = mutableListOf<FlowSectionHitbox>()
 
 	override fun init() {
 		rebuild()
@@ -150,6 +186,7 @@ class QuestEditorScreen(
 		rebuild()
 	}
 
+	// ---- Screen/widget layout ----
 	private fun rebuild() {
 		clearWidgets()
 		labels.clear()
@@ -158,6 +195,7 @@ class QuestEditorScreen(
 		scrollIndicators.clear()
 		flowBoxes.clear()
 		flowEdges.clear()
+		flowSectionHitboxes.clear()
 		clampSelections()
 		buildChrome()
 		when (tab) {
@@ -311,6 +349,10 @@ class QuestEditorScreen(
 			sendCommand("qf config questgen premium")
 			status = "Quest generation set to paid model."
 		}
+		button("Example", x + 746, y, 82, 20) {
+			loadNextFlowExample(openFlowEditor = false)
+			rebuild()
+		}
 		y += 34
 		if (draftPreviewSummary.isNotBlank()) {
 			section("Story Preview", x, y - 12)
@@ -391,15 +433,41 @@ class QuestEditorScreen(
 		pagedList("quests_flow", snapshot.quests, selectedQuestIndex, leftX, bodyY, 168, 12, { it.id }) { index, _ ->
 				selectedQuestIndex = index
 				selectedStageIndex = 0
+				flowEditMode = false
+				draggingFlowSectionIndex = -1
 				rebuild()
 		}
 
-		val quest = selectedQuest() ?: run {
+		val quest = selectedQuest()
+		val chartX = 194
+		button(if (flowEditMode) "View Only" else "Edit Flow", chartX, bodyY, 82, 20) {
+			if (flowEditMode) {
+				flowEditMode = false
+				draggingFlowSectionIndex = -1
+				status = "Flow returned to view-only mode."
+			} else {
+				initializeEasyFlow(quest)
+				flowEditMode = true
+				status = "Easy Flow editing enabled. Generate Quest applies the draft through AI."
+			}
+			rebuild()
+		}
+		info(
+			if (flowEditMode) "EDITING - drag sections to reorder" else "VIEW ONLY - click Edit Flow to make an AI-assisted draft",
+			chartX + 92,
+			bodyY + 6,
+		)
+
+		if (flowEditMode) {
+			buildEasyFlowEditor(chartX, bodyY + 30)
+			return
+		}
+
+		quest ?: run {
 			info("Create or load a quest to see its flow.", 194, bodyY)
 			return
 		}
-		val chartX = 194
-		var chartY = bodyY
+		var chartY = bodyY + 30
 		section("${quest.title.ifBlank { quest.id }} Flow", chartX, chartY - 14)
 		info("Start: ${quest.startStage.ifBlank { "first stage" }}    Stages: ${quest.stages.size}    Items: ${quest.items.size}    NPCs: ${snapshot.npcs.count { it.questId == quest.id }}", chartX, chartY + 2)
 		chartY += 26
@@ -492,6 +560,87 @@ class QuestEditorScreen(
 			info("Showing stages ${stageOffset + 1}-${stageOffset + stages.size}/${quest.stages.size}.", chartX, chartY + stages.size * (boxH + rowGap) + 6)
 		}
 		info("Green border marks the start stage. Yellow border marks the currently selected stage.", chartX, height - 30)
+	}
+
+	private fun buildEasyFlowEditor(chartX: Int, topY: Int) {
+		button("+ Section", chartX, topY, 78, 20) {
+			if (easyFlowSections.size < 20) {
+				easyFlowSections.add(QuestEditorFlowSection().normalize(easyFlowSections.size))
+				selectedFlowSectionIndex = easyFlowSections.lastIndex
+				status = "Added a Flow section."
+				rebuild()
+			}
+		}
+		button("Remove", chartX + 86, topY, 70, 20) {
+			if (easyFlowSections.isNotEmpty()) {
+				easyFlowSections.removeAt(selectedFlowSectionIndex.coerceIn(0, easyFlowSections.lastIndex))
+				selectedFlowSectionIndex = selectedFlowSectionIndex.coerceAtMost((easyFlowSections.size - 1).coerceAtLeast(0))
+				status = "Removed the selected Flow section."
+				rebuild()
+			}
+		}
+		button("Example", chartX + 164, topY, 72, 20) {
+			loadNextFlowExample(openFlowEditor = true)
+			rebuild()
+		}
+		button("Generate Quest", chartX + 244, topY, 116, 20) {
+			syncDraftFromFlow()
+			generateDraftQuest()
+		}
+		button("<", chartX + 368, topY, 24, 20) { moveSelectedFlowSection(-1) }
+		button(">", chartX + 398, topY, 24, 20) { moveSelectedFlowSection(1) }
+		info("What + where + who become ordered AI stage instructions.", chartX + 432, topY + 6)
+
+		if (easyFlowSections.isEmpty()) {
+			info("Add a section or load an example to begin.", chartX, topY + 34)
+			return
+		}
+
+		selectedFlowSectionIndex = selectedFlowSectionIndex.coerceIn(0, easyFlowSections.lastIndex)
+		val availableW = (width - chartX - 14).coerceAtLeast(300)
+		val gap = 8
+		val desiredW = 146
+		val columns = (availableW / (desiredW + gap)).coerceIn(1, 5)
+		val cardW = ((availableW - gap * (columns - 1)) / columns).coerceAtLeast(110)
+		val cardH = 64
+		val cardsY = topY + 30
+		easyFlowSections.forEachIndexed { index, section ->
+			section.normalize(index)
+			val column = index % columns
+			val row = index / columns
+			val x = chartX + column * (cardW + gap)
+			val y = cardsY + row * (cardH + gap)
+			val selected = index == selectedFlowSectionIndex
+			addFlowBox(
+				title = "${index + 1}. ${section.title}",
+				lines = listOf(
+					"What: ${section.what.ifBlank { "not described" }}",
+					"Where: ${section.location.ifBlank { "not specified" }}",
+					"Who: ${section.who.ifBlank { "not specified" }}",
+				),
+				x = x,
+				y = y,
+				w = cardW,
+				h = cardH,
+				fill = if (selected) 0xCC283542.toInt() else 0xAA20252D.toInt(),
+				border = if (selected) 0xFFFFD37A.toInt() else 0xFF7E8A96.toInt(),
+			)
+			flowSectionHitboxes.add(FlowSectionHitbox(index, x, y, cardW, cardH))
+			if (index > 0 && column > 0) {
+				flowEdges.add(FlowEdge(x - gap, y + cardH / 2, x, y + cardH / 2, 0xFF8FD18F.toInt()))
+			}
+		}
+
+		val rows = ((easyFlowSections.size - 1) / columns + 1).coerceAtLeast(1)
+		val detailsY = cardsY + rows * (cardH + gap) + 8
+		val selectedSection = easyFlowSections[selectedFlowSectionIndex]
+		section("Selected Section ${selectedFlowSectionIndex + 1}", chartX, detailsY - 12)
+		textField("Section title", selectedSection.title, chartX, detailsY, availableW) { selectedSection.title = it }
+		textField("What should happen?", selectedSection.what, chartX, detailsY + formRow, availableW) { selectedSection.what = it }
+		val half = (availableW - 10) / 2
+		textField("Where should it happen? (place / anchor / description)", selectedSection.location, chartX, detailsY + formRow * 2, half) { selectedSection.location = it }
+		textField("Who is involved? (NPC / mob / player)", selectedSection.who, chartX + half + 10, detailsY + formRow * 2, half) { selectedSection.who = it }
+		info("Drag a card onto another card to reorder it. The arrow buttons provide precise movement.", chartX, detailsY + formRow * 2 + 28)
 	}
 
 	private fun addFlowBox(title: String, lines: List<String>, x: Int, y: Int, w: Int, h: Int, fill: Int, border: Int) {
@@ -590,57 +739,121 @@ class QuestEditorScreen(
 		val objective = selectedObjective() ?: return
 		val ox = formX + 166
 		var oy = y
-		textField("Objective ID", objective.id, ox, oy, 160) { objective.id = it; markDirty() }
-		textField("Type", objective.type, ox + 174, oy, 170) { objective.type = it; markDirty() }
-		button("Pick", ox + 350, oy, 46, 18) {
+		textField("Objective ID", objective.id, ox, oy, 130) { objective.id = it; markDirty() }
+		textField("Type", objective.type, ox + 142, oy, 126) { objective.type = it; markDirty() }
+		button("Pick", ox + 274, oy, 46, 18) {
 			objective.type = nextFrom(objective.type, OBJECTIVE_TYPES)
 			markDirty()
+			rebuild()
+		}
+		button("Filter: ${objectiveFieldFilter.label}", ox + 326, oy, 114, 18) {
+			objectiveFieldFilter = ObjectiveFieldFilter.entries[(objectiveFieldFilter.ordinal + 1) % ObjectiveFieldFilter.entries.size]
+			status = if (objectiveFieldFilter == ObjectiveFieldFilter.ALL) {
+				"Objective filter cleared; all fields are visible."
+			} else {
+				"Showing ${objectiveFieldFilter.label} fields only. Hidden values are preserved."
+			}
+			rebuild()
+		}
+		button("Clear", ox + 446, oy, 48, 18) {
+			objectiveFieldFilter = ObjectiveFieldFilter.ALL
+			status = "Objective filter cleared; all fields are visible."
 			rebuild()
 		}
 		oy += formRow
 		textField("Description", objective.description, ox, oy, width - ox - 14) { objective.description = it; markDirty() }
 		oy += formRow
-		textField("NPC", objective.npc, ox, oy, 120) { objective.npc = it; markDirty() }
-		textField("Place", objective.place, ox + 132, oy, 120) { objective.place = it; markDirty() }
-		textField("Anchor", objective.anchor, ox + 264, oy, 120) { objective.anchor = it; markDirty() }
-		button("NPC", ox, oy + 20, 42, 18) {
-			objective.npc = nextNpcId(objective.npc)
-			markDirty()
-			rebuild()
+
+		val showAll = objectiveFieldFilter == ObjectiveFieldFilter.ALL
+		val showNpc = showAll || objectiveFieldFilter in setOf(ObjectiveFieldFilter.NPC, ObjectiveFieldFilter.QUEST_ITEM)
+		val showPlace = showAll || objectiveFieldFilter in setOf(ObjectiveFieldFilter.NPC, ObjectiveFieldFilter.LOCATION, ObjectiveFieldFilter.QUEST_ITEM, ObjectiveFieldFilter.TIMED)
+		val showItem = showAll || objectiveFieldFilter in setOf(ObjectiveFieldFilter.KILL_MOBS, ObjectiveFieldFilter.COLLECT_DROPS, ObjectiveFieldFilter.QUEST_ITEM)
+		val showMob = showAll || objectiveFieldFilter in setOf(ObjectiveFieldFilter.KILL_MOBS, ObjectiveFieldFilter.COLLECT_DROPS)
+		val showEntity = showAll || objectiveFieldFilter in setOf(ObjectiveFieldFilter.KILL_MOBS, ObjectiveFieldFilter.COLLECT_DROPS)
+		val showCount = showAll || objectiveFieldFilter in setOf(ObjectiveFieldFilter.KILL_MOBS, ObjectiveFieldFilter.COLLECT_DROPS, ObjectiveFieldFilter.QUEST_ITEM, ObjectiveFieldFilter.VANILLA_TARGET)
+		val showRadius = showAll || objectiveFieldFilter in setOf(ObjectiveFieldFilter.KILL_MOBS, ObjectiveFieldFilter.LOCATION, ObjectiveFieldFilter.TIMED)
+		val showTarget = showAll || objectiveFieldFilter in setOf(ObjectiveFieldFilter.QUEST_ITEM, ObjectiveFieldFilter.VANILLA_TARGET)
+		val showSeconds = showAll || objectiveFieldFilter == ObjectiveFieldFilter.TIMED
+
+		if (showNpc || showPlace) {
+			var fieldX = ox
+			if (showNpc) {
+				textField("NPC", objective.npc, fieldX, oy, 120) { objective.npc = it; markDirty() }
+				button("NPC", fieldX, oy + 20, 42, 18) {
+					objective.npc = nextNpcId(objective.npc)
+					markDirty()
+					rebuild()
+				}
+				fieldX += 132
+			}
+			if (showPlace) {
+				textField("Place", objective.place, fieldX, oy, 120) { objective.place = it; markDirty() }
+				textField("Anchor", objective.anchor, fieldX + 132, oy, 120) { objective.anchor = it; markDirty() }
+				button("Place", fieldX, oy + 20, 50, 18) {
+					objective.place = nextPlaceId(objective.place)
+					objective.anchor = nextAnchorId(objective.place, objective.anchor)
+					markDirty()
+					rebuild()
+				}
+				button("Anchor", fieldX + 132, oy + 20, 56, 18) {
+					objective.anchor = nextAnchorId(objective.place, objective.anchor)
+					markDirty()
+					rebuild()
+				}
+			}
+			oy += formRow
 		}
-		button("Place", ox + 132, oy + 20, 50, 18) {
-			objective.place = nextPlaceId(objective.place)
-			objective.anchor = nextAnchorId(objective.place, objective.anchor)
-			markDirty()
-			rebuild()
+		if (showItem || showMob || showEntity) {
+			var fieldX = ox
+			if (showItem) {
+				textField("Quest Item / Drop", objective.item, fieldX, oy, 120) { objective.item = it; markDirty() }
+				button("Item", fieldX, oy + 20, 44, 18) {
+					objective.item = nextQuestItemId(objective.item)
+					markDirty()
+					rebuild()
+				}
+				fieldX += 132
+			}
+			if (showMob) {
+				textField("Mob Spawn", objective.mob, fieldX, oy, 120) { objective.mob = it; markDirty() }
+				button("Mob", fieldX, oy + 20, 42, 18) {
+					objective.mob = nextMobSpawnId(objective.mob)
+					markDirty()
+					rebuild()
+				}
+				fieldX += 132
+			}
+			if (showEntity) {
+				textField("Entity Type", objective.entityType, fieldX, oy, 160) { objective.entityType = it; markDirty() }
+				button("Entity", fieldX, oy + 20, 54, 18) {
+					objective.entityType = nextFrom(objective.entityType, COMMON_ENTITIES)
+					markDirty()
+					rebuild()
+				}
+			}
+			oy += formRow
 		}
-		button("Anchor", ox + 264, oy + 20, 56, 18) {
-			objective.anchor = nextAnchorId(objective.place, objective.anchor)
-			markDirty()
-			rebuild()
+		if (showCount || showRadius || showTarget || showSeconds) {
+			var fieldX = ox
+			if (showCount) {
+				intField("Required Count", objective.count, fieldX, oy, 90) { objective.count = it; markDirty() }
+				fieldX += 102
+			}
+			if (showRadius) {
+				doubleField("Radius", objective.radius, fieldX, oy, 80) { objective.radius = it; markDirty() }
+				fieldX += 92
+			}
+			if (showTarget) {
+				textField("Vanilla Item / Block Target", objective.target, fieldX, oy, 180) { objective.target = it; markDirty() }
+				fieldX += 192
+			}
+			if (showSeconds) {
+				intField("Seconds", objective.durationSeconds, fieldX, oy, 80) { objective.durationSeconds = it; markDirty() }
+			}
 		}
-		oy += formRow
-		textField("Item", objective.item, ox, oy, 120) { objective.item = it; markDirty() }
-		textField("Mob", objective.mob, ox + 132, oy, 120) { objective.mob = it; markDirty() }
-		textField("Entity Type", objective.entityType, ox + 264, oy, 160) { objective.entityType = it; markDirty() }
-		button("Item", ox, oy + 20, 44, 18) {
-			objective.item = nextQuestItemId(objective.item)
-			markDirty()
-			rebuild()
+		if (!showAll) {
+			info("Filtered view only: unused fields are hidden, not cleared.", ox, height - 30)
 		}
-		button("Mob", ox + 132, oy + 20, 42, 18) {
-			objective.mob = nextMobSpawnId(objective.mob)
-			markDirty()
-			rebuild()
-		}
-		button("Entity", ox + 264, oy + 20, 54, 18) {
-			objective.entityType = nextFrom(objective.entityType, COMMON_ENTITIES)
-			markDirty()
-			rebuild()
-		}
-		oy += formRow
-		intField("Count", objective.count, ox, oy, 80) { objective.count = it; markDirty() }
-		doubleField("Radius", objective.radius, ox + 92, oy, 80) { objective.radius = it; markDirty() }
 	}
 
 	private fun buildItemsTab() {
@@ -1235,9 +1448,33 @@ class QuestEditorScreen(
 		textField("NPC ID", npc.npcId, formX + 144, y, 130) { npc.npcId = it; markDirty() }
 		textField("Display Name", npc.displayName, formX + 288, y, 170) { npc.displayName = it; markDirty() }
 		textField("Role", npc.role, formX + 472, y, 100) { npc.role = it; markDirty() }
+		button(if (npc.despawnOnQuestComplete) "Despawn: Yes" else "Despawn: No", formX + 586, y + 10, 96, 20) {
+			npc.despawnOnQuestComplete = !npc.despawnOnQuestComplete
+			markDirty()
+			rebuild()
+		}
 		y += formRow
 		textField("Entity Type", npc.entityType, formX, y, 160) { npc.entityType = it; markDirty() }
-		textField("Entity UUID", npc.entityUuid, formX + 174, y, width - formX - 188) { npc.entityUuid = it; markDirty() }
+		textField("Player Skin Name", npc.skinName, formX + 174, y, 150) { npc.skinName = it; markDirty() }
+		textField("Entity UUID", npc.entityUuid, formX + 382, y, width - formX - 396) { npc.entityUuid = it; markDirty() }
+		button("Random Skin", formX + 174, y + 20, 78, 18) {
+			npc.entityType = "quest-framework:person"
+			npc.skinName = PersonSkinNames.random()
+			markDirty()
+			rebuild()
+		}
+		button("My Skin", formX + 258, y + 20, 58, 18) {
+			npc.entityType = "quest-framework:person"
+			npc.skinName = minecraft?.player?.gameProfile?.name.orEmpty()
+			markDirty()
+			rebuild()
+		}
+		button("Default", formX + 322, y + 20, 54, 18) {
+			npc.entityType = "quest-framework:person"
+			npc.skinName = ""
+			markDirty()
+			rebuild()
+		}
 		y += formRow
 		textField("Personality", npc.personality, formX, y, width - formX - 14) { npc.personality = it; markDirty() }
 		y += formRow
@@ -1653,6 +1890,7 @@ class QuestEditorScreen(
 		dirty = true
 	}
 
+	// ---- Current model selection and index safety ----
 	private fun selectedQuest(): QuestDefinition? = snapshot.quests.getOrNull(selectedQuestIndex)
 	private fun selectedStage(): QuestStage? = selectedQuest()?.stages?.getOrNull(selectedStageIndex)
 	private fun selectedObjective(): QuestObjective? = selectedStage()?.objectives?.getOrNull(selectedObjectiveIndex)
@@ -1725,6 +1963,7 @@ class QuestEditorScreen(
 	private fun clampIndex(index: Int, size: Int): Int =
 		if (size <= 0) 0 else index.coerceIn(0, size - 1)
 
+	// ---- Local model mutations; save methods below commit them to the server ----
 	private fun addQuest() {
 		val id = uniqueId("new_quest", snapshot.quests.map { it.id }.toSet())
 		val quest = QuestDefinition().apply {
@@ -2149,7 +2388,103 @@ class QuestEditorScreen(
 			itemsAndRewards = draftItemsAndRewards
 			mobsAndChallenges = draftMobsAndChallenges
 			tone = draftTone
+			flowSections = easyFlowSections.mapIndexed { index, section ->
+				QuestEditorFlowSection().apply {
+					title = section.title
+					what = section.what
+					location = section.location
+					who = section.who
+				}.normalize(index)
+			}.toMutableList()
 		}
+
+	private fun initializeEasyFlow(quest: QuestDefinition?) {
+		if (easyFlowSections.isNotEmpty() && flowEditQuestId == (quest?.id ?: "")) {
+			return
+		}
+		easyFlowSections.clear()
+		flowEditQuestId = quest?.id ?: ""
+		if (quest != null) {
+			draftQuestId = quest.id
+			draftTitle = quest.title
+			draftDescription = quest.description
+			draftTone = draftTone.ifBlank { "Match the existing quest's style" }
+			quest.stages.forEachIndexed { index, stage ->
+				val objectiveText = stage.objectives.joinToString("; ") { objective ->
+					objective.description.ifBlank { "${objective.type}: ${objective.id}" }
+				}
+				val locations = (stage.objectives.flatMap { listOf(it.place, it.anchor) } +
+					stage.spawns.flatMap { listOf(it.place, it.anchor) } +
+					stage.interactions.flatMap { listOf(it.place, it.anchor) })
+					.filter { it.isNotBlank() }
+					.distinct()
+				val people = (stage.objectives.map { it.npc } + stage.interactions.map { it.npc } + stage.spawns.map { it.displayName.ifBlank { it.entityType } })
+					.filter { it.isNotBlank() }
+					.distinct()
+				easyFlowSections.add(
+					QuestEditorFlowSection().apply {
+						title = stage.id.ifBlank { "Section ${index + 1}" }
+						what = listOf(stage.summary, objectiveText).filter { it.isNotBlank() }.joinToString("; ")
+						location = locations.joinToString(", ")
+						who = people.joinToString(", ")
+					}.normalize(index),
+				)
+			}
+		}
+		if (easyFlowSections.isEmpty()) {
+			easyFlowSections.add(QuestEditorFlowSection().normalize(0))
+		}
+		selectedFlowSectionIndex = 0
+	}
+
+	private fun syncDraftFromFlow() {
+		easyFlowSections.forEachIndexed { index, section -> section.normalize(index) }
+		draftStageBeats = easyFlowSections.mapIndexed { index, section ->
+			"${index + 1}. ${section.title}: ${section.what.ifBlank { "AI decides the action" }}"
+		}.joinToString("; ")
+		draftPlacesAndAnchors = easyFlowSections.map { it.location }.filter { it.isNotBlank() }.distinct().joinToString("; ")
+		draftNpcs = easyFlowSections.map { it.who }.filter { it.isNotBlank() }.distinct().joinToString("; ")
+	}
+
+	private fun moveSelectedFlowSection(direction: Int) {
+		if (easyFlowSections.size < 2) return
+		val from = selectedFlowSectionIndex.coerceIn(0, easyFlowSections.lastIndex)
+		val to = (from + direction).coerceIn(0, easyFlowSections.lastIndex)
+		if (from == to) return
+		val moved = easyFlowSections.removeAt(from)
+		easyFlowSections.add(to, moved)
+		selectedFlowSectionIndex = to
+		status = "Moved Flow section to position ${to + 1}."
+		rebuild()
+	}
+
+	private fun loadNextFlowExample(openFlowEditor: Boolean) {
+		val example = FLOW_EXAMPLES[nextFlowExampleIndex % FLOW_EXAMPLES.size]
+		nextFlowExampleIndex = (nextFlowExampleIndex + 1) % FLOW_EXAMPLES.size
+		draftQuestId = uniqueId(example.id, snapshot.quests.map { it.id }.toSet())
+		draftTitle = example.title
+		draftDescription = example.description
+		draftTone = example.tone
+		draftItemsAndRewards = "Let the AI create fitting quest items and a useful final reward."
+		draftMobsAndChallenges = "Use the challenges described by each section; keep combat fair for a small party."
+		easyFlowSections.clear()
+		example.sections.forEachIndexed { index, spec ->
+			easyFlowSections.add(
+				QuestEditorFlowSection().apply {
+					title = spec.title
+					what = spec.what
+					location = spec.location
+					who = spec.who
+				}.normalize(index),
+			)
+		}
+		flowEditQuestId = "example:${example.id}"
+		selectedFlowSectionIndex = 0
+		syncDraftFromFlow()
+		flowEditMode = openFlowEditor
+		if (openFlowEditor) tab = Tab.FLOW
+		status = "Loaded example '${example.title}'. Click Example again for another setup."
+	}
 
 	private fun clearDraftFields() {
 		draftQuestId = ""
@@ -2162,8 +2497,12 @@ class QuestEditorScreen(
 		draftMobsAndChallenges = ""
 		draftTone = ""
 		draftPreviewSummary = ""
+		easyFlowSections.clear()
+		flowEditQuestId = ""
+		selectedFlowSectionIndex = 0
 	}
 
+	// ---- Server operations ----
 	private fun saveCurrent() {
 		when (tab) {
 			// Save must never trigger AI generation; the Draft tab has its own
@@ -2219,6 +2558,7 @@ class QuestEditorScreen(
 		return "${normalized}_$index"
 	}
 
+	// ---- Custom drawing and scrolling layered around vanilla widgets ----
 	override fun render(guiGraphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
 		renderBackground(guiGraphics)
 		val headerBottom = bodyY() - 8
@@ -2240,6 +2580,48 @@ class QuestEditorScreen(
 		overlayLabels.forEach { label ->
 			guiGraphics.drawString(font, label.text, label.x, label.y, label.color, false)
 		}
+	}
+
+	override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
+		if (tab == Tab.FLOW && flowEditMode && button == 0) {
+			val hit = flowSectionHitboxes.firstOrNull { box ->
+				mouseX.toInt() in box.x..(box.x + box.w) && mouseY.toInt() in box.y..(box.y + box.h)
+			}
+			if (hit != null) {
+				selectedFlowSectionIndex = hit.index
+				draggingFlowSectionIndex = hit.index
+				status = "Selected Flow section ${hit.index + 1}; drag it onto another section to reorder."
+				rebuild()
+				return true
+			}
+		}
+		return super.mouseClicked(mouseX, mouseY, button)
+	}
+
+	override fun mouseDragged(mouseX: Double, mouseY: Double, button: Int, dragX: Double, dragY: Double): Boolean {
+		if (tab == Tab.FLOW && flowEditMode && button == 0 && draggingFlowSectionIndex >= 0) {
+			val target = flowSectionHitboxes.firstOrNull { box ->
+				mouseX.toInt() in box.x..(box.x + box.w) && mouseY.toInt() in box.y..(box.y + box.h)
+			}?.index
+			if (target != null && target != draggingFlowSectionIndex && target in easyFlowSections.indices) {
+				val moved = easyFlowSections.removeAt(draggingFlowSectionIndex)
+				easyFlowSections.add(target, moved)
+				draggingFlowSectionIndex = target
+				selectedFlowSectionIndex = target
+				status = "Reordered Flow sections."
+				rebuild()
+			}
+			return true
+		}
+		return super.mouseDragged(mouseX, mouseY, button, dragX, dragY)
+	}
+
+	override fun mouseReleased(mouseX: Double, mouseY: Double, button: Int): Boolean {
+		if (draggingFlowSectionIndex >= 0 && button == 0) {
+			draggingFlowSectionIndex = -1
+			return true
+		}
+		return super.mouseReleased(mouseX, mouseY, button)
 	}
 
 	override fun mouseScrolled(mouseX: Double, mouseY: Double, delta: Double): Boolean {
@@ -2377,6 +2759,46 @@ class QuestEditorScreen(
 	}
 
 	companion object {
+		private val FLOW_EXAMPLES = listOf(
+			FlowExample(
+				id = "missing_shipment_example",
+				title = "The Missing Shipment",
+				description = "A practical fetch-and-delivery quest that starts with an NPC, sends the player to recover supplies, and ends with a hand-in.",
+				tone = "grounded village adventure",
+				sections = listOf(
+					FlowSectionSpec("Get the Job", "Talk to Quartermaster Elian and accept the search for a missing medicine shipment.", "village_storehouse / counter", "quartermaster_elian"),
+					FlowSectionSpec("Follow the Trail", "Visit the overturned cart and inspect the scene.", "forest_road / broken_cart", "player; optional wounded_guard"),
+					FlowSectionSpec("Recover Supplies", "Defeat the thieves and collect three medicine crates.", "bandit_camp / supply_tent", "bandits; bandit_leader"),
+					FlowSectionSpec("Deliver the Medicine", "Deliver all recovered crates to Healer Mira.", "village_clinic / medicine_table", "healer_mira"),
+				),
+			),
+			FlowExample(
+				id = "crypt_of_ash_example",
+				title = "Crypt of Ash",
+				description = "A dungeon-style hunt with exploration, combat, a relic objective, and a return to the quest giver.",
+				tone = "dark heroic fantasy",
+				sections = listOf(
+					FlowSectionSpec("A Scholar's Warning", "Speak with Scholar Veyra about undead activity and receive an ash lantern.", "town_library / map_table", "scholar_veyra"),
+					FlowSectionSpec("Enter the Crypt", "Travel to the old crypt and use the ash lantern at the sealed door.", "ash_crypt / sealed_door", "player"),
+					FlowSectionSpec("Clear the Burial Hall", "Defeat eight ash skeletons while surviving inside the burial hall.", "ash_crypt / burial_hall", "ash_skeletons"),
+					FlowSectionSpec("Claim the Relic", "Defeat the crypt warden and obtain the ember reliquary.", "ash_crypt / reliquary", "crypt_warden"),
+					FlowSectionSpec("Report Back", "Return the relic to Scholar Veyra and receive a reward.", "town_library / map_table", "scholar_veyra"),
+				),
+			),
+			FlowExample(
+				id = "hold_the_gate_example",
+				title = "Hold the Gate",
+				description = "An MMO-style escort and defense quest combining travel, preparation, waves of enemies, and timed survival.",
+				tone = "urgent cooperative defense",
+				sections = listOf(
+					FlowSectionSpec("Meet the Scout", "Talk to Scout Ryn and agree to escort them to the frontier gate.", "riverside_outpost / scout_post", "scout_ryn"),
+					FlowSectionSpec("Escort to the Gate", "Keep Scout Ryn close and alive while travelling to the frontier gate.", "frontier_trail to frontier_gate", "scout_ryn; roaming raiders"),
+					FlowSectionSpec("Prepare Defenses", "Place two barricades at marked anchors and deliver arrows to Captain Tor.", "frontier_gate / west_slot and east_slot", "captain_tor"),
+					FlowSectionSpec("Repel the Raid", "Defeat three waves of pillagers and survive for ninety seconds.", "frontier_gate / defense_zone", "captain_tor; scout_ryn; pillager waves"),
+					FlowSectionSpec("Collect Payment", "Speak with Captain Tor after the gate is secure.", "frontier_gate / command_post", "captain_tor"),
+				),
+			),
+		)
 		private val OBJECTIVE_TYPES = listOf(
 			"talk_to_npc",
 			"return_to_npc",
@@ -2389,6 +2811,23 @@ class QuestEditorScreen(
 			"npc_follow_player",
 			"escort_npc",
 			"follow_npc",
+			"deliver_item",
+			"deliver_items",
+			"collect_item",
+			"craft_item",
+			"mine_block",
+			"break_block",
+			"place_block",
+			"place_block_at_anchor",
+			"use_vanilla_item",
+			"interact_entity",
+			"breed_animals",
+			"catch_fish",
+			"trade_with_villager",
+			"reach_level",
+			"gain_experience",
+			"survive",
+			"wait",
 		)
 		private val REWARD_TYPES = listOf("give_item", "take_item", "remove_item", "take_percent_item", "take_percentage_item")
 		private val INTERACTION_TYPES = listOf(
@@ -2413,7 +2852,8 @@ class QuestEditorScreen(
 		private val ITEM_BEHAVIORS = listOf("", "advance_stage_on_use", "complete_objective_on_use", "unlock_anchor")
 		private val CLEANUP_MODES = listOf("remove_on_complete", "strip_tags_on_complete", "keep_as_reward", "keep", "keep_with_tags")
 		private val DUMMY_ITEMS = listOf(
-			"dummy_item", "dummy_key", "dummy_tool", "dummy_weapon", "dummy_block_item",
+			"dummy_item", "dummy_key", "dummy_tool", "dummy_weapon", "dummy_food", "dummy_drink", "dummy_block_item",
+			"dummy_torch", "dummy_stairs", "dummy_wall", "dummy_fence", "dummy_door", "dummy_slab", "dummy_carpet",
 			"dummy_helmet", "dummy_chestplate", "dummy_leggings", "dummy_boots",
 		)
 		private val ARMOR_SET_PIECES = listOf(
@@ -2438,6 +2878,7 @@ class QuestEditorScreen(
 			"dummy_block_item" to "polished",
 		)
 		private val COMMON_ENTITIES = listOf(
+			"quest-framework:person",
 			"minecraft:zombie",
 			"minecraft:skeleton",
 			"minecraft:spider",

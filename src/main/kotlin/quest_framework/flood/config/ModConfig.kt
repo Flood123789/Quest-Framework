@@ -10,6 +10,14 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 
+/**
+ * Owns the live configuration and all paths rooted below
+ * `config/quest-framework`.
+ *
+ * Callers should use these path helpers rather than duplicating directory
+ * layout assumptions. [current] is replaced as one normalized unit on reload or
+ * update so services never intentionally observe a half-applied edit.
+ */
 object ModConfig {
 	private val gson: Gson = GsonBuilder()
 		.setPrettyPrinting()
@@ -36,6 +44,8 @@ object ModConfig {
 	}
 
 	fun update(mutator: (QuestFrameworkConfig) -> Unit): QuestFrameworkConfig {
+		// Reload first so an administrator's manual disk edits are not overwritten
+		// by a command that changes one unrelated setting.
 		val next = loadOrCreate()
 		mutator(next)
 		current = next.normalize()

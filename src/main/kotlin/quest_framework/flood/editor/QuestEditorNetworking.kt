@@ -23,6 +23,7 @@ import quest_framework.flood.llm.AiMessage
 import quest_framework.flood.llm.AiReply
 import quest_framework.flood.npc.QuestNpcDefinition
 import quest_framework.flood.npc.QuestNpcRegistry
+import quest_framework.flood.npc.PersonSkinNames
 import quest_framework.flood.place.PlaceDefinition
 import quest_framework.flood.place.PlaceRegistry
 import quest_framework.flood.quest.QuestDefinition
@@ -31,6 +32,13 @@ import quest_framework.flood.quest.QuestRegistry
 import quest_framework.flood.quest.QuestValidator
 import quest_framework.flood.texture.QuestTextureService
 
+/**
+ * Server-authoritative networking and application layer for the quest editor.
+ *
+ * Packet handlers verify operator permission, parse client proposals, then use
+ * the normal registries/services to save. A fresh snapshot is sent afterward,
+ * so the editor never treats its local mutable copy as authoritative.
+ */
 object QuestEditorNetworking {
 	val EDITOR_SYNC: ResourceLocation = QuestFramework.id("editor_sync")
 	val EDITOR_REQUEST_SYNC: ResourceLocation = QuestFramework.id("editor_request_sync")
@@ -61,6 +69,8 @@ object QuestEditorNetworking {
 		.create()
 
 	fun registerServer() {
+		// Each receiver copies packet data immediately, then schedules mutations on
+		// the server thread as required by Minecraft's world/state APIs.
 		ServerPlayNetworking.registerGlobalReceiver(EDITOR_REQUEST_SYNC) { server, player, _, _, _ ->
 			server.execute {
 				if (canEdit(player)) {
@@ -212,6 +222,7 @@ object QuestEditorNetworking {
 		}
 	}
 
+	// ---- AI-assisted preview and full-draft workflow ----
 	fun generateDraft(player: ServerPlayer, request: QuestEditorDraftRequest, notifyInChat: Boolean = false) {
 		val server = player.server
 		player.sendSystemMessage(Component.literal("Generating quest draft with AI..."))
@@ -238,7 +249,10 @@ object QuestEditorNetworking {
 					if (npc.questId.isBlank() || npc.questId == "default_quest") {
 						npc.questId = saved.id
 					}
-					QuestNpcRegistry.saveFromEditor(npc.normalize())
+					if (npc.entityType == "quest-framework:person" && npc.skinName.isBlank()) {
+						npc.skinName = PersonSkinNames.random()
+					}
+					QuestNpcRegistry.saveFromEditor(server, npc.normalize())
 				}
 				val textureCount = QuestTextureService.generateForDraftQuest(server, player, saved) { textureStatus ->
 					sendSnapshot(player, textureStatus)
@@ -278,6 +292,7 @@ object QuestEditorNetworking {
 		ServerPlayNetworking.send(player, EDITOR_DRAFT_PREVIEW, buf)
 	}
 
+	// ---- Authoritative snapshot and save operations ----
 	fun openEditor(player: ServerPlayer) {
 		if (!canEdit(player)) {
 			player.sendSystemMessage(Component.literal("You need operator permissions to use the quest editor."))
@@ -330,7 +345,7 @@ object QuestEditorNetworking {
 				}
 				SAVE_KIND_NPC -> {
 					val npc = (gson.fromJson(json, QuestNpcDefinition::class.java) ?: QuestNpcDefinition()).normalize()
-					QuestNpcRegistry.saveFromEditor(npc)
+					QuestNpcRegistry.saveFromEditor(player.server, npc)
 					"Saved NPC ${npc.questId}/${npc.npcId}."
 				}
 				SAVE_KIND_CONTAINER -> {
@@ -396,6 +411,7 @@ object QuestEditorNetworking {
 		return "${normalized}_$index"
 	}
 
+	// ---- Derived authoring checklist ----
 	private fun buildSetupTasks(quests: List<QuestDefinition>): MutableList<QuestEditorSetupTask> {
 		val tasks = mutableListOf<QuestEditorSetupTask>()
 		val keys = mutableSetOf<String>()
@@ -533,6 +549,7 @@ object QuestEditorNetworking {
 		return tasks
 	}
 
+	// ---- AI request construction and defensive response parsing ----
 	private fun generateQuestPreview(request: QuestEditorDraftRequest): java.util.concurrent.CompletableFuture<QuestEditorDraftPreview> {
 		ModConfig.reload()
 		PlaceRegistry.reload()
@@ -590,6 +607,7 @@ object QuestEditorNetworking {
 			Items/rewards request: ${blankMeansRandom(request.itemsAndRewards)}
 			Mobs/challenges request: ${blankMeansRandom(request.mobsAndChallenges)}
 			Tone/style request: ${blankMeansRandom(request.tone)}
+			${flowSectionPrompt(request)}
 		""".trimIndent()
 	}
 
@@ -773,20 +791,23 @@ object QuestEditorNetworking {
 				Places and anchors are ids only; admins define their actual in-world regions and positions later.
 				Every NPC referenced by an objective or interaction must have a matching entry in npcs with personality, description, dialogue style, fallback dialogue, and entityType. Create NPCs whenever the story needs characters, even if the user did not list them explicitly.
 				Every quest item referenced by objectives, rewards, mob drops, or interactions must have a matching entry in items. Create custom dummy items for requested story props, tools, weapons, armor, keys, clues, currency, relics, and rewards.
-				Item shape: {"id":"","baseItem":"minecraft:item","baseDummyItem":"dummy_item","displayName":"","lore":[],"behavior":"","targetPlace":"","targetAnchor":"","cleanup":"remove_on_complete","texturePrompt":"","textureSet":"","blockShape":"","referenceTexture":"","attackDamage":0,"attackSpeed":0,"armor":0,"armorToughness":0,"durability":0,"miningSpeed":0,"glint":false,"enchantments":[]}.
+				Item shape: {"id":"","baseItem":"minecraft:item","baseDummyItem":"dummy_item","displayName":"","lore":[],"behavior":"","targetPlace":"","targetAnchor":"","cleanup":"remove_on_complete","texturePrompt":"","textureSet":"","blockShape":"","referenceTexture":"","attackDamage":0,"attackSpeed":0,"armor":0,"armorToughness":0,"durability":0,"miningSpeed":0,"nutrition":0,"saturation":0,"effect":"","effectDurationSeconds":60,"effectAmplifier":0,"returnsBottle":true,"glint":false,"enchantments":[]}.
 				blockShape is an optional vanilla block id whose 3D model a dummy_block_item renders with (e.g. "minecraft:brick_stairs"); leave referenceTexture empty.
-				For custom or fantasy items with no good vanilla match, set baseItem to "" and pick baseDummyItem from dummy_item, dummy_key, dummy_tool, dummy_weapon, dummy_block_item, dummy_helmet, dummy_chestplate, dummy_leggings, dummy_boots; then fill texturePrompt with a short visual description (an AI image model turns it into a 16x16 icon, and armor pieces also get a generated worn texture).
+				For custom or fantasy items with no good vanilla match, set baseItem to "" and pick baseDummyItem from dummy_item, dummy_key, dummy_tool, dummy_weapon, dummy_food, dummy_drink, dummy_block_item, dummy_torch, dummy_stairs, dummy_wall, dummy_fence, dummy_door, dummy_slab, dummy_carpet, dummy_helmet, dummy_chestplate, dummy_leggings, dummy_boots; then fill texturePrompt with a short visual description (an AI image model turns it into a 16x16 icon, and armor pieces also get a generated worn texture).
+				Use dummy_food or dummy_drink for edible quest props. Set nutrition and saturation, and optionally effect to a Minecraft effect id with duration/amplifier. Example: Ancient Mummy Juice uses dummy_drink, effect minecraft:bad_omen, effectDurationSeconds 120, effectAmplifier 0, and returnsBottle true.
 				For dummy armor texturePrompt values, describe only the armor/clothing material, colors, trim, symbols, and style. Do not describe a wearer, person, body, face, skin, hair, hands, or character portrait.
 				Items forming a matched set (a full armor set, a matching tool kit) should share the same textureSet id so their textures generate together in one style; armor set pieces then share one worn texture sheet.
 				attackDamage and attackSpeed are total main-hand stats for dummy_tool/dummy_weapon items (a diamond sword is 7 damage, 1.6 speed). armor and armorToughness apply to the dummy armor pieces (a diamond chestplate is 8 armor, 2 toughness). durability is remaining uses, 0 means unbreakable. miningSpeed is block break speed for dummy_tool (iron pickaxe is 6). Leave stats 0 to skip. glint adds an enchanted shimmer.
 				enchantments is a list of {"id":"minecraft:sharpness","level":3} entries using real Minecraft enchantment ids that suit the item type.
-				NPC shape: {"questId":"","npcId":"","displayName":"","role":"main","personality":"","description":"","dialogueStyle":"","speechExamples":[],"fallbackDialogue":[{"key":"default","lines":[]}],"entityType":"minecraft:villager","hasStartPosition":false,"movement":[]}.
+				NPC shape: {"questId":"","npcId":"","displayName":"","role":"main","personality":"","description":"","dialogueStyle":"","speechExamples":[],"fallbackDialogue":[{"key":"default","lines":[]}],"entityType":"quest-framework:person","skinName":"","despawnOnQuestComplete":false,"hasStartPosition":false,"movement":[]}.
+				Use quest-framework:person for generated human NPCs. Leave skinName blank; the framework assigns a random known player skin, and admins can replace it in the NPC editor.
 				Stage shape: {"id":"","summary":"","objectives":[],"spawns":[],"interactions":[],"rewards":[],"nextStage":"","completionMessage":""}.
-				Objective shape: {"id":"","type":"","description":"","npc":"","place":"","anchor":"","item":"","mob":"","entityType":"","count":1,"radius":6.0}.
+				Objective shape: {"id":"","type":"","description":"","npc":"","place":"","anchor":"","item":"","mob":"","entityType":"","target":"","count":1,"radius":6.0,"durationSeconds":60}.
 				Mob spawn shape: {"id":"","entityType":"minecraft:zombie","displayName":"","count":1,"place":"","anchor":"","radius":2.0,"drops":[{"item":"","count":1,"chance":1.0}]}.
 				Interaction shape: {"id":"","type":"","npc":"","place":"","anchor":"","item":"","count":1,"slot":-1,"delayTicks":0,"state":""}.
 				Reward shape: {"type":"give_item","item":"","count":1,"percent":0.0,"message":""}.
-				Supported objective types: talk_to_npc, return_to_npc, use_item, kill_mob, kill_mobs, enter_place, visit_anchor, obtain_item, npc_follow_player, escort_npc, follow_npc.
+				Supported objective types: talk_to_npc, return_to_npc, use_item, kill_mob, kill_mobs, enter_place, visit_anchor, obtain_item, npc_follow_player, escort_npc, follow_npc, deliver_item, collect_item, craft_item, mine_block, break_block, place_block, place_block_at_anchor, use_vanilla_item, interact_entity, breed_animals, catch_fish, trade_with_villager, reach_level, gain_experience, survive, wait.
+				For vanilla item/block objectives set target to a namespaced registry id. Timed objectives use durationSeconds. Delivery may use item for a quest item or target for a vanilla item.
 				Supported reward types: give_item, take_item, remove_item, take_percent_item, take_percentage_item.
 				Supported interaction types: swing, swing_hand, fake_interact, open_door, close_door, toggle_door, pull_lever, toggle_lever, lever_on, lever_off, press_button, button_press, insert_item, put_item, container_insert, furnace_input, furnace_fuel.
 				If fields are blank, invent a complete random playable quest. Prefer 3 to 5 stages. Every stage except the final stage should set nextStage.
@@ -840,6 +861,21 @@ object QuestEditorNetworking {
 			Items and rewards: ${blankMeansRandom(request.itemsAndRewards)}
 			Mobs and challenges: ${blankMeansRandom(request.mobsAndChallenges)}
 			Tone/style: ${blankMeansRandom(request.tone)}
+			${flowSectionPrompt(request)}
+		""".trimIndent()
+	}
+
+	private fun flowSectionPrompt(request: QuestEditorDraftRequest): String {
+		if (request.flowSections.isEmpty()) {
+			return "Easy-builder ordered sections: none supplied"
+		}
+		val sections = request.flowSections.take(20).mapIndexed { index, section ->
+			section.normalize(index)
+			"${index + 1}. ${section.title} | WHAT: ${section.what.ifBlank { "invent a suitable beat" }} | WHERE: ${section.location.ifBlank { "choose or invent a place/anchor" }} | WHO: ${section.who.ifBlank { "no required character" }}"
+		}
+		return """
+			Easy-builder ordered sections (preserve this order and turn each into a stage; infer suitable objective types):
+			${sections.joinToString("\n")}
 		""".trimIndent()
 	}
 
@@ -925,7 +961,8 @@ object QuestEditorNetworking {
 						personality = "Grounded, helpful, and specific to ${quest.title}."
 						description = "A generated quest character for ${quest.title}."
 						dialogueStyle = "Speak in character and guide the player with clear, natural hints."
-						entityType = "minecraft:villager"
+						entityType = "quest-framework:person"
+						skinName = PersonSkinNames.random()
 						hasStartPosition = false
 					},
 				)
@@ -1067,6 +1104,8 @@ object QuestEditorNetworking {
 	private fun dummyItemFor(itemId: String): String {
 		val id = itemId.lowercase()
 		return when {
+			"drink" in id || "juice" in id || "potion" in id || "brew" in id || "tea" in id || "coffee" in id -> "dummy_drink"
+			"food" in id || "meal" in id || "bread" in id || "fruit" in id || "meat" in id || "stew" in id -> "dummy_food"
 			"helmet" in id || "helm" in id || "crown" in id || "mask" in id -> "dummy_helmet"
 			"chestplate" in id || "breastplate" in id || "tunic" in id || "robe" in id || "coat" in id -> "dummy_chestplate"
 			"leggings" in id || "pants" in id || "greaves" in id -> "dummy_leggings"
@@ -1098,6 +1137,8 @@ object QuestEditorNetworking {
 			"dummy_key" -> "ornate quest key"
 			"dummy_weapon" -> "fantasy quest weapon"
 			"dummy_tool" -> "quest tool"
+			"dummy_food" -> "fantasy quest food"
+			"dummy_drink" -> "fantasy quest drink in a bottle or cup"
 			"dummy_block_item" -> "quest block texture"
 			"dummy_helmet", "dummy_chestplate", "dummy_leggings", "dummy_boots" -> "matching armor panel design with no wearer or skin"
 			else -> "quest item icon"
@@ -1105,6 +1146,7 @@ object QuestEditorNetworking {
 		return "$name, a $kind for $questTitle"
 	}
 
+	// ---- JSON schema supplied to providers that support structured output ----
 	private fun questResponseFormat(): JsonObject =
 		JsonObject().apply {
 			addProperty("type", "json_schema")
@@ -1152,6 +1194,12 @@ object QuestEditorNetworking {
 				"armorToughness" to numberSchema(),
 				"durability" to integerSchema(),
 				"miningSpeed" to numberSchema(),
+				"nutrition" to integerSchema(),
+				"saturation" to numberSchema(),
+				"effect" to stringSchema(),
+				"effectDurationSeconds" to integerSchema(),
+				"effectAmplifier" to integerSchema(),
+				"returnsBottle" to booleanSchema(),
 				"glint" to booleanSchema(),
 				"enchantments" to enchantmentsSchema(),
 			),
@@ -1170,6 +1218,8 @@ object QuestEditorNetworking {
 				"speechExamples" to arraySchema(stringSchema()),
 				"fallbackDialogue" to fallbackDialogueSchema(),
 				"entityType" to stringSchema(),
+				"skinName" to stringSchema(),
+				"despawnOnQuestComplete" to booleanSchema(),
 				"hasStartPosition" to booleanSchema(),
 				"movement" to arraySchema(movementStepSchema()),
 			),
@@ -1216,8 +1266,10 @@ object QuestEditorNetworking {
 				"item" to stringSchema(),
 				"mob" to stringSchema(),
 				"entityType" to stringSchema(),
+				"target" to stringSchema(),
 				"count" to integerSchema(),
 				"radius" to numberSchema(),
+				"durationSeconds" to integerSchema(),
 			),
 		)
 

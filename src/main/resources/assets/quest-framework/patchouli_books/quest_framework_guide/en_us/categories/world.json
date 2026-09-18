@@ -1,0 +1,6 @@
+{
+  "name": "World & NPC Setup",
+  "description": "Places, anchors, NPCs, mobs, items, rewards, and cleanup.",
+  "icon": "minecraft:compass",
+  "sortnum": 2
+}

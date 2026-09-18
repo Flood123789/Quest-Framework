@@ -17,6 +17,7 @@ import quest_framework.flood.npc.QuestNpcRegistry
 import quest_framework.flood.place.PlaceRegistry
 import quest_framework.flood.registry.ModItems
 
+/** Draws selected positions, regions, entities, and editor labels in-world. */
 object AdminWandSelectionRenderer {
 	private const val LABEL_MAX_DISTANCE_SQR = 144.0 * 144.0
 	private const val LABEL_BACKGROUND = 0x66000000

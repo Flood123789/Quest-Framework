@@ -1,0 +1,28 @@
+{
+  "name": "Complete MMO Example",
+  "category": "quest-framework:world",
+  "icon": "minecraft:emerald",
+  "sortnum": 2,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "title": "The Broken Watch",
+      "text": "Create quest broken_watch with stages briefing -> repair -> defense -> turn_in. Add NPC captain and temporary scout. Mark only scout Despawn: Yes. Add fort place with gate and courtyard anchors."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Briefing & Repair",
+      "text": "briefing objective: talk_to_npc captain. repair objectives: collect_item target minecraft:iron_ingot count 8; craft_item target minecraft:iron_sword count 1; place_block_at_anchor target minecraft:lever at fort/gate."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Defense",
+      "text": "Spawn 6 pillagers at fort/courtyard with mob ID raiders. Add kill_mobs objective mob raiders count 6, plus survive place fort durationSeconds 120. Both must finish before the stage advances."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Turn In",
+      "text": "Final stage: deliver_item npc captain target minecraft:iron_ingot count 2, then return_to_npc captain as a separate story beat if desired. Add give_item reward. Leave nextStage blank. Completion removes quest mobs/items and the marked scout, while captain remains."
+    }
+  ]
+}

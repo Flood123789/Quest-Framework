@@ -1,5 +1,9 @@
 package quest_framework.flood.npc
 
+/**
+ * Persistent identity, characterization, location, and movement for a quest
+ * NPC. [entityUuid] links this definition to the live Minecraft entity.
+ */
 class QuestNpcDefinition {
 	var schemaVersion: Int = 1
 	var questId: String = ""
@@ -12,7 +16,9 @@ class QuestNpcDefinition {
 	var speechExamples: MutableList<String> = mutableListOf()
 	var fallbackDialogue: MutableMap<String, MutableList<String>> = linkedMapOf()
 	var entityUuid: String = ""
-	var entityType: String = "minecraft:villager"
+	var entityType: String = "quest-framework:person"
+	/** Optional Minecraft account name whose skin is rendered on Person entities. */
+	var skinName: String = ""
 	var dimension: String = "minecraft:overworld"
 	var x: Double = 0.0
 	var y: Double = 0.0
@@ -25,6 +31,11 @@ class QuestNpcDefinition {
 	var startZ: Double = 0.0
 	var startYaw: Float = 0.0f
 	var fixedFallbackLine: String = "I am still gathering my thoughts. Ask me about the quest in a moment."
+	var lookAtPlayer: Boolean = true
+	var wanderMode: Boolean = false
+	var wanderRadius: Double = 8.0
+	/** If enabled, the live quest-spawned entity is removed when the quest completes. */
+	var despawnOnQuestComplete: Boolean = false
 	var movement: MutableList<QuestNpcMovementStep> = mutableListOf()
 
 	fun normalize(): QuestNpcDefinition {
@@ -43,9 +54,12 @@ class QuestNpcDefinition {
 			.filterValues { it.isNotEmpty() }
 			.toMutableMap()
 		entityUuid = entityUuid.trim()
-		entityType = entityType.ifBlank { "minecraft:villager" }.trim().lowercase()
+		entityType = entityType.ifBlank { "quest-framework:person" }.trim().lowercase()
+		skinName = PersonSkinNames.normalize(skinName)
 		dimension = dimension.ifBlank { "minecraft:overworld" }.trim()
 		if (!hasStartPosition) {
+			// Older definitions predate explicit start positions. Their current
+			// position becomes the initial reset point during migration.
 			startDimension = dimension
 			startX = x
 			startY = y
@@ -55,6 +69,7 @@ class QuestNpcDefinition {
 		}
 		startDimension = startDimension.ifBlank { dimension }.trim()
 		fixedFallbackLine = fixedFallbackLine.ifBlank { "I am still gathering my thoughts. Ask me about the quest in a moment." }.trim()
+		wanderRadius = wanderRadius.coerceIn(2.0, 64.0)
 		movement = movement
 			.map { it.normalize() }
 			.filter { it.stage.isNotBlank() }
@@ -74,6 +89,7 @@ class QuestNpcDefinition {
 	}
 }
 
+/** One ordered waypoint activated when its named quest stage is entered. */
 class QuestNpcMovementStep {
 	var stage: String = ""
 	var name: String = ""

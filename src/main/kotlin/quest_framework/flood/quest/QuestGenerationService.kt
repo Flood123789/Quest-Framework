@@ -5,6 +5,7 @@ import net.minecraft.network.chat.Component
 import quest_framework.flood.editor.QuestEditorDraftRequest
 import quest_framework.flood.editor.QuestEditorNetworking
 
+/** Command-facing adapter that delegates AI quest creation to editor services. */
 object QuestGenerationService {
 	fun generateQuestFromPrompt(source: CommandSourceStack, prompt: String): Boolean {
 		val player = source.player

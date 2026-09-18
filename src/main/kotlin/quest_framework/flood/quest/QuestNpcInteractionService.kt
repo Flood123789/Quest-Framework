@@ -30,6 +30,10 @@ private data class PendingNpcInteraction(
 	val executeAtTick: Int,
 )
 
+/**
+ * Schedules authored stage interactions, resolves their NPC/anchor targets,
+ * and safely mutates supported blocks or containers on the server thread.
+ */
 object QuestNpcInteractionService {
 	private val pending = mutableListOf<PendingNpcInteraction>()
 

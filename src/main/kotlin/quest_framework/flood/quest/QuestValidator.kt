@@ -6,17 +6,20 @@ import net.minecraft.world.item.Items
 import quest_framework.flood.npc.QuestNpcRegistry
 import quest_framework.flood.place.PlaceRegistry
 
+/** Severity shown in authoring tools; only errors make a report invalid. */
 enum class QuestValidationSeverity {
 	ERROR,
 	WARNING,
 }
 
+/** One validation finding and the model path an author should inspect. */
 data class QuestValidationIssue(
 	val severity: QuestValidationSeverity,
 	val path: String,
 	val message: String,
 )
 
+/** Aggregated cross-reference and value validation for one quest. */
 data class QuestValidationReport(
 	val questId: String,
 	val issues: List<QuestValidationIssue>,
@@ -33,6 +36,10 @@ data class QuestValidationReport(
 		}
 }
 
+/**
+ * Performs semantic checks that individual `normalize()` methods cannot, such
+ * as duplicate IDs, missing stage links, and references to unknown content.
+ */
 object QuestValidator {
 	private val objectiveTypes = setOf(
 		"talk_to_npc",
@@ -46,6 +53,23 @@ object QuestValidator {
 		"npc_follow_player",
 		"escort_npc",
 		"follow_npc",
+		"deliver_item",
+		"deliver_items",
+		"collect_item",
+		"craft_item",
+		"mine_block",
+		"break_block",
+		"place_block",
+		"place_block_at_anchor",
+		"use_vanilla_item",
+		"interact_entity",
+		"breed_animals",
+		"catch_fish",
+		"trade_with_villager",
+		"reach_level",
+		"gain_experience",
+		"survive",
+		"wait",
 	)
 	private val rewardTypes = setOf(
 		"give_item",
@@ -92,7 +116,20 @@ object QuestValidator {
 		"dummy_key",
 		"dummy_tool",
 		"dummy_weapon",
+		"dummy_food",
+		"dummy_drink",
 		"dummy_block_item",
+		"dummy_torch",
+		"dummy_stairs",
+		"dummy_wall",
+		"dummy_fence",
+		"dummy_door",
+		"dummy_slab",
+		"dummy_carpet",
+		"dummy_helmet",
+		"dummy_chestplate",
+		"dummy_leggings",
+		"dummy_boots",
 	)
 
 	fun validate(quest: QuestDefinition): QuestValidationReport {
@@ -125,6 +162,12 @@ object QuestValidator {
 			}
 			if (item.cleanup !in cleanupModes) {
 				issues.warning("$path.cleanup", "Unknown cleanup mode '${item.cleanup}' removes the item on completion.")
+			}
+			if (item.effect.isNotBlank()) {
+				val effectId = ResourceLocation.tryParse(item.effect)
+				if (effectId == null || BuiltInRegistries.MOB_EFFECT.getOptional(effectId).isEmpty) {
+					issues.error("$path.effect", "Unknown status effect '${item.effect}'.")
+				}
 			}
 			validatePlaceAnchor(issues, item.targetPlace, item.targetAnchor, "$path.target", anchorRequired = item.targetPlace.isNotBlank())
 		}
@@ -166,8 +209,37 @@ object QuestValidator {
 			if (objective.entityType.isNotBlank() && !knownEntityType(objective.entityType)) {
 				issues.error("$path.entityType", "Unknown entity type '${objective.entityType}'.")
 			}
+			when (objective.type) {
+				"talk_to_npc", "return_to_npc", "npc_follow_player", "escort_npc", "follow_npc" -> if (objective.npc.isBlank()) {
+					issues.error("$path.npc", "Objective requires an NPC.")
+				}
+				"use_item", "obtain_item" -> if (objective.item.isBlank()) {
+					issues.error("$path.item", "Objective requires a quest item.")
+				}
+				"kill_mob", "kill_mobs" -> if (objective.mob.isBlank() && objective.entityType.isBlank()) {
+					issues.error("$path.mob", "Kill objective requires a stage mob spawn or entity type.")
+				}
+				"enter_place" -> if (objective.place.isBlank()) {
+					issues.error("$path.location", "Enter-place objective requires a place.")
+				}
+				"visit_anchor", "place_block_at_anchor" -> if (objective.place.isBlank() || objective.anchor.isBlank()) {
+					issues.error("$path.location", "Objective requires both a place and anchor.")
+				}
+				"collect_item", "craft_item", "place_block", "use_vanilla_item" -> if (!knownItem(objective.target)) {
+					issues.error("$path.target", "Objective requires a valid vanilla item target.")
+				}
+				"mine_block", "break_block", "place_block_at_anchor" -> if (!knownBlock(objective.target)) {
+					issues.error("$path.target", "Objective requires a valid vanilla block target.")
+				}
+				"deliver_item", "deliver_items" -> if (objective.item.isBlank() && !knownItem(objective.target)) {
+					issues.error("$path.item", "Delivery requires a quest item or valid vanilla item target.")
+				}
+				"interact_entity" -> if (objective.entityType.isBlank()) {
+					issues.error("$path.entityType", "Entity interaction requires an entity type.")
+				}
+			}
 			if (objective.mob.isNotBlank() && stage.spawns.none { it.id == objective.mob }) {
-				issues.warning("$path.mob", "Mob '${objective.mob}' is not spawned by this stage.")
+				issues.error("$path.mob", "Mob '${objective.mob}' is not spawned by this stage.")
 			}
 		}
 
@@ -267,6 +339,11 @@ object QuestValidator {
 	private fun knownItem(id: String): Boolean {
 		val location = ResourceLocation.tryParse(id) ?: return false
 		return BuiltInRegistries.ITEM.getOptional(location).orElse(Items.AIR) != Items.AIR
+	}
+
+	private fun knownBlock(id: String): Boolean {
+		val location = ResourceLocation.tryParse(id) ?: return false
+		return BuiltInRegistries.BLOCK.getOptional(location).isPresent
 	}
 
 	private fun MutableList<QuestValidationIssue>.error(path: String, message: String) {

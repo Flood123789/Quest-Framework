@@ -9,6 +9,10 @@ import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.state.BlockState
 import quest_framework.flood.registry.ModBlocks
 
+/**
+ * Persists the quest item identity, dynamic texture key, and borrowed block
+ * shape after a dummy quest block is placed into the world.
+ */
 class QuestBlockEntity(
 	pos: BlockPos,
 	state: BlockState,
@@ -17,6 +21,7 @@ class QuestBlockEntity(
 	var itemId: String = ""
 	var textureKey: String = ""
 	var blockShape: String = ""
+	var itemTag: CompoundTag = CompoundTag()
 
 	override fun load(tag: CompoundTag) {
 		super.load(tag)
@@ -24,6 +29,7 @@ class QuestBlockEntity(
 		itemId = tag.getString("ItemId")
 		textureKey = tag.getString("TextureKey")
 		blockShape = tag.getString("BlockShape")
+		itemTag = tag.getCompound("ItemTag").copy()
 	}
 
 	override fun saveAdditional(tag: CompoundTag) {
@@ -32,6 +38,7 @@ class QuestBlockEntity(
 		tag.putString("ItemId", itemId)
 		tag.putString("TextureKey", textureKey)
 		tag.putString("BlockShape", blockShape)
+		if (!itemTag.isEmpty) tag.put("ItemTag", itemTag.copy())
 	}
 
 	override fun getUpdatePacket(): Packet<ClientGamePacketListener>? =

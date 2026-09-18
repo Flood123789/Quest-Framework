@@ -1,5 +1,6 @@
 package quest_framework.flood.dialogue
 
+/** Private, bounded conversation history for one NPC/player pairing. */
 class NpcShortTermMemory {
 	var schemaVersion: Int = 1
 	var questId: String = ""
@@ -24,6 +25,7 @@ class NpcShortTermMemory {
 	}
 }
 
+/** One player line, NPC reply, and trusted quest-state observation. */
 class NpcMemoryTurn {
 	var timestampEpochMillis: Long = 0L
 	var playerId: String = ""
